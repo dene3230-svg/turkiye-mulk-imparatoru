@@ -26,7 +26,8 @@ import {
 } from '../game/careerEngine';
 import {
   createDefaultCharacterProfile,
-  getTraitOption,
+  getCharacterTraitModifiers,
+  getSelectedTraitsForProfile,
 } from '../game/characterEngine';
 import { FIRST_SHOP_ENTRY_COST } from '../game/catalog';
 import { formatTL } from '../game/economy';
@@ -300,11 +301,14 @@ export function ShiftScene2D({
     () => character ?? createDefaultCharacterProfile(characterName, 'male'),
     [character, characterName]
   );
-  const activeTrait = useMemo(
-    () => (character ? getTraitOption(character.traitId) : null),
+  const selectedTraits = useMemo(
+    () => (character ? getSelectedTraitsForProfile(character) : []),
     [character]
   );
-  const tipMultiplier = character?.traitId === 'sosyal' ? 1.2 : 1;
+  const tipMultiplier = useMemo(
+    () => getCharacterTraitModifiers({ character }).tipMultiplier,
+    [character]
+  );
 
   const [elapsedSec, setElapsedSec] = useState(0);
   const [customersServed, setCustomersServed] = useState(0);
@@ -454,12 +458,15 @@ export function ShiftScene2D({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {activeTrait && (
-            <div className="rounded-[14px] border border-[#C8AE7D]/45 bg-[#181F29] px-3 py-1.5">
-              <span className="font-semibold text-[#C8AE7D]">{activeTrait.title}</span>
-              <span className="ml-1 font-mono-num text-slate-300">({activeTrait.bonusBadge})</span>
+          {selectedTraits.map((trait) => (
+            <div
+              key={trait.id}
+              className="rounded-[14px] border border-[#C8AE7D]/45 bg-[#181F29] px-3 py-1.5"
+            >
+              <span className="font-semibold text-[#C8AE7D]">{trait.title}</span>
+              <span className="ml-1 font-mono-num text-slate-300">({trait.bonusBadge})</span>
             </div>
-          )}
+          ))}
           <div className="rounded-[14px] border border-[#334155] bg-[#181F29] px-3 py-1.5">
             <span className="text-slate-400">Hizmet Edilen: </span>
             <span className="font-mono-num font-bold text-slate-100">{customersServed} Müşteri</span>

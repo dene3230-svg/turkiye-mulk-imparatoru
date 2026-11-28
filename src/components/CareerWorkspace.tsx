@@ -31,9 +31,10 @@ import {
 import { FIRST_SHOP_ENTRY_COST } from '../game/catalog';
 import { formatTL } from '../game/economy';
 import {
-  OUTFIT_OPTIONS,
+  TOP_OPTIONS,
   createDefaultCharacterProfile,
-  getTraitOption,
+  getSelectedTraitsForProfile,
+  resolveCharacterClothing,
   resolveEffectiveCharacterOutfit,
 } from '../game/characterEngine';
 import { getProvinceByPlate } from '../game/provinces81';
@@ -115,14 +116,18 @@ export function CareerWorkspace({
     () => resolveEffectiveCharacterOutfit(resolvedCharacter, state),
     [resolvedCharacter, state]
   );
-  const activeTrait = useMemo(
-    () => (state.character ? getTraitOption(state.character.traitId) : null),
+  const selectedTraits = useMemo(
+    () => (state.character ? getSelectedTraitsForProfile(state.character) : []),
     [state.character]
+  );
+  const resolvedClothing = useMemo(
+    () => resolveCharacterClothing(resolvedCharacter),
+    [resolvedCharacter]
   );
   const effectiveOutfitLabel =
     effectiveOutfit === 'takim_elbise'
       ? 'Takım Elbise (Yönetici)'
-      : OUTFIT_OPTIONS.find((o) => o.id === effectiveOutfit)?.label ?? 'Başlangıç Kıyafeti';
+      : TOP_OPTIONS.find((o) => o.id === resolvedClothing.top)?.label ?? 'Başlangıç Kıyafeti';
 
   if (activeShiftJob) {
     return (
@@ -378,9 +383,10 @@ export function CareerWorkspace({
                 <div className="mt-0.5 truncate text-[11px] text-[#C8AE7D]">
                   Kıyafet: {effectiveOutfitLabel}
                 </div>
-                {activeTrait && (
+                {selectedTraits.length > 0 && (
                   <div className="mt-0.5 truncate text-[11px] text-[#7A9E7E]">
-                    Yetenek: {activeTrait.title} ({activeTrait.bonusBadge})
+                    Yetenek:{' '}
+                    {selectedTraits.map((t) => `${t.title} (${t.bonusBadge})`).join(' · ')}
                   </div>
                 )}
               </div>

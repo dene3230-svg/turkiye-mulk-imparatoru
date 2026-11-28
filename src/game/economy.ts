@@ -243,6 +243,15 @@ export function createInitialEmpireState(
   character?: CharacterProfile
 ): EmpireState {
   const initialTemplate = MARKET_EVENT_TEMPLATES[2]; // Ticari Emlak Canlanması
+  const traitMods = getCharacterTraitModifiers({ character });
+  const initialCreditScore = Math.min(
+    1900,
+    STARTING_CREDIT_SCORE + traitMods.startingCreditScoreBonus
+  );
+  const initialBrandRecognition = Math.min(
+    100,
+    STARTING_BRAND_RECOGNITION + traitMods.startingBrandRecognitionBonus
+  );
   return {
     cash: STARTING_CASH,
     totalEarnedLifetime: 0,
@@ -264,7 +273,7 @@ export function createInitialEmpireState(
     acquiredRivalIds: [],
     stockPortfolio: [],
     playerIpo: null,
-    creditScore: STARTING_CREDIT_SCORE,
+    creditScore: initialCreditScore,
     ownBank: null,
     activeLoans: [],
     accountant: null,
@@ -279,7 +288,7 @@ export function createInitialEmpireState(
     completedMissionsCount: 0,
     pendingDayEndReports: [],
     dayEndHistory: [],
-    brandRecognition: STARTING_BRAND_RECOGNITION,
+    brandRecognition: initialBrandRecognition,
     officeTierId: 'home_office',
     officeUpgradeIds: [],
     personalAssetIds: [],
@@ -448,6 +457,7 @@ export function calculateBusinessIncomePerSec(
     EmpireState,
     'cityManagers' | 'supermarketChain' | 'gameMinutes' | 'competitiveBlitzes'
   > & {
+    character?: EmpireState['character'];
     brandRecognition?: number;
     activeHoldingPromo?: EmpireState['activeHoldingPromo'];
     inflationIndex?: number;
@@ -496,6 +506,7 @@ export function calculateBusinessIncomePerSec(
   const boostMultiplier = business.boostEndsAt > now ? 2.0 : 1.0;
 
   // Advertising campaign boost (Branch ad + Holding-wide promotion)
+  const traitMods = getCharacterTraitModifiers({ character: stateContext?.character });
   const currentGameMin = stateContext?.gameMinutes ?? STARTING_GAME_MINUTES;
   const branchAdBoost = isAdCampaignActive(business.activeAdCampaign, currentGameMin)
     ? business.activeAdCampaign?.revenueBoost ?? 0
@@ -505,7 +516,7 @@ export function calculateBusinessIncomePerSec(
     stateContext.activeHoldingPromo.endsAtGameMin > currentGameMin
       ? stateContext.activeHoldingPromo.revenueBoost
       : 0;
-  const adMultiplier = 1 + branchAdBoost + holdingPromoBoost;
+  const adMultiplier = 1 + (branchAdBoost + holdingPromoBoost) * traitMods.marketingBoostMultiplier;
 
   // Competitive Blitz boost (+25% in targeted rival city)
   const blitzBoost = getActiveCompetitiveBlitzBoost(
@@ -608,7 +619,8 @@ export function calculateBusinessIncomePerSec(
     managementCapMult *
     saturationMult *
     inflationRevMult *
-    prestigeRevMult;
+    prestigeRevMult *
+    traitMods.revenueMultiplier;
 
   return Number.isFinite(rawIncome) ? Math.max(0, Math.round(rawIncome)) : 0;
 }
@@ -622,6 +634,7 @@ export function calculateBusinessHourlyIncome(
     EmpireState,
     'cityManagers' | 'supermarketChain' | 'gameMinutes' | 'competitiveBlitzes'
   > & {
+    character?: EmpireState['character'];
     brandRecognition?: number;
     activeHoldingPromo?: EmpireState['activeHoldingPromo'];
     inflationIndex?: number;

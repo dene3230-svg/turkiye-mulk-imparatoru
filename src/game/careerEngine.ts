@@ -331,9 +331,13 @@ export function completeCareerShift(
   const promotionBonus = promotedTo ? promotedTo.promotionBonusCash : 0;
 
   const traitMods = getCharacterTraitModifiers(state);
-  const safeWage = Math.max(0, Math.round(job.dailyWage));
+  const safeWage = Math.max(0, Math.round(job.dailyWage * traitMods.shiftWageMultiplier));
+  const adjustedPromotionBonus = Math.max(
+    0,
+    Math.round(promotionBonus * traitMods.shiftWageMultiplier)
+  );
   const safeTips = Math.max(0, Math.round(uncollectedTips * traitMods.tipMultiplier));
-  const totalCashDelta = safeWage + safeTips + promotionBonus;
+  const totalCashDelta = safeWage + safeTips + adjustedPromotionBonus;
   const xpEarned = Math.max(10, Math.round(job.xpReward * traitMods.xpMultiplier));
 
   const nextCareer: CareerState = {
@@ -341,7 +345,7 @@ export function completeCareerShift(
     rankId: nextRank.id,
     shiftsCompleted: nextShifts,
     careerXp: prevCareer.careerXp + xpEarned,
-    totalWagesEarned: prevCareer.totalWagesEarned + safeWage + promotionBonus,
+    totalWagesEarned: prevCareer.totalWagesEarned + safeWage + adjustedPromotionBonus,
     totalTipsEarned: prevCareer.totalTipsEarned + safeTips,
     activeJobId: job.id,
     activeJobCityPlate: job.cityPlate,
@@ -362,7 +366,7 @@ export function completeCareerShift(
     tipsIncluded: safeTips,
     xpEarned,
     promotedTo,
-    promotionBonus,
+    promotionBonus: adjustedPromotionBonus,
   };
 }
 

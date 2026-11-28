@@ -14,6 +14,7 @@ import {
 } from './catalog';
 import { calculateOfficeBenefits } from './officeEngine';
 import { calculateStrictCreditLimit } from './hardcoreEconomyEngine';
+import { getCharacterTraitModifiers } from './characterEngine';
 
 export const CREDIT_SCORE_MIN = 0;
 export const CREDIT_SCORE_MAX = 1900;
@@ -183,13 +184,14 @@ export function evaluateLoanEligibility(
 ): LoanEligibilityResult {
   const tier = getCreditTier(state.creditScore);
   const officeBenefits = calculateOfficeBenefits(state);
+  const traitMods = getCharacterTraitModifiers(state);
   const tierMaxLoan = Math.round(tier.maxLoanAmount * officeBenefits.loanLimitMultiplier);
   const strictLimit = calculateStrictCreditLimit(state, collateralValuation);
   const effectiveMaxLoan = Math.min(tierMaxLoan, strictLimit.strictMaxLoan);
   const effectiveInterestRate = calculateEffectiveInterestRate(
     bank.baseInterestRate,
     state.creditScore,
-    officeBenefits.loanInterestDiscount
+    officeBenefits.loanInterestDiscount + traitMods.loanInterestDiscount
   );
   const principal = Math.max(0, Math.round(amount));
   const requiredCollateral = calculateRequiredCollateral(principal, state.creditScore);

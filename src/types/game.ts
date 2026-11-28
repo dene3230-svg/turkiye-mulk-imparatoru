@@ -1095,11 +1095,57 @@ export type CharacterHairStyleId =
   | 'dalgali'
   | 'uzun'
   | 'topuz'
+  | 'uzun_topuz'
   | 'kut'
   | 'yan_ayrik'
-  | 'daginik';
+  | 'daginik'
+  | 'modern'
+  | 'kivircik'
+  | 'at_kuyrugu'
+  | 'orgulu'
+  | 'kisa_kesim';
 
+/** Legacy single-accessory union kept for backward compatibility with older saves */
 export type CharacterAccessoryId = 'yok' | 'gozluk' | 'kupe' | 'sakal_biyik';
+
+export type CharacterEyewearId = 'yok' | 'klasik_gozluk' | 'yuvarlak_gozluk' | 'gunes_gozlugu';
+export type CharacterEarringId = 'yok' | 'altin_halka' | 'inci_kupe';
+export type CharacterHatId = 'yok' | 'kep' | 'bere' | 'fotr';
+export type CharacterFacialHairId = 'yok' | 'kirli_sakal' | 'bakimli_sakal' | 'klasik_biyik';
+
+export interface CharacterAccessories {
+  eyewear: CharacterEyewearId;
+  earring: CharacterEarringId;
+  hat: CharacterHatId;
+  facialHair: CharacterFacialHairId;
+}
+
+export type CharacterTopId =
+  | 'barista_onlugu'
+  | 'tisort'
+  | 'ofis_gomlegi'
+  | 'kapusonlu'
+  | 'blazer_ceket'
+  | 'kot_ceket'
+  | 'isci_tulumu';
+
+export type CharacterBottomId =
+  | 'klasik_pantolon'
+  | 'kot_pantolon'
+  | 'kumas_sort'
+  | 'kalem_etek'
+  | 'pileli_etek';
+
+export type CharacterShoesId = 'spor' | 'klasik' | 'bot' | 'babet';
+
+export interface CharacterClothingLayers {
+  top: CharacterTopId;
+  topColor: string;
+  bottom: CharacterBottomId;
+  bottomColor: string;
+  shoes: CharacterShoesId;
+  shoesColor: string;
+}
 
 export type CharacterOutfitId =
   | 'barista_onlugu'
@@ -1108,11 +1154,17 @@ export type CharacterOutfitId =
   | 'isci_tulumu'
   | 'takim_elbise';
 
+export type CharacterTraitCategoryId = 'kariyer' | 'ticaret' | 'finans';
+
 export type CharacterTraitId =
   | 'sosyal'
   | 'hizli_ogrenen'
   | 'pazarlikci'
-  | 'hesap_uzmani';
+  | 'hesap_uzmani'
+  | 'caliskan'
+  | 'girisimci'
+  | 'kredi_uzmani'
+  | 'marka_mimari';
 
 export interface CharacterProfile {
   name: string;
@@ -1120,11 +1172,22 @@ export interface CharacterProfile {
   hairStyle: CharacterHairStyleId;
   hairColor: string;
   skinTone: string;
+  /** Legacy field kept in sync with accessories for older saves/consumers */
   accessory: CharacterAccessoryId;
+  /** Multi-slot combinable accessories (eyewear + earring + hat + facialHair) */
+  accessories?: CharacterAccessories;
+  /** Legacy outfit id kept in sync with clothing.top */
   outfit: Exclude<CharacterOutfitId, 'takim_elbise'>;
+  /** Legacy primary cloth color kept in sync with clothing.topColor */
   outfitColor: string;
+  /** Independent layered clothing (top + bottom + shoes + independent colors) */
+  clothing?: CharacterClothingLayers;
+  /** Primary starting trait */
   traitId: CharacterTraitId;
+  /** Optional second starting trait for multi-trait playstyle combinations */
+  secondaryTraitId?: CharacterTraitId | null;
 }
+
 
 
 
