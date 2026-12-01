@@ -24,6 +24,7 @@ import {
   createInitialCareerState,
   generateCityJobListings,
   getCareerRankDef,
+  getDailyShiftStatus,
   getNextCareerRank,
   getUnlockedCityPlates,
   type ShiftCompletionOutcome,
@@ -49,7 +50,11 @@ interface CareerWorkspaceProps {
   initialCityPlate: number;
   initialDistrictName?: string | null;
   onCollectTip: (amount: number) => void;
-  onCompleteShift: (job: JobListing, uncollectedTips: number) => ShiftCompletionOutcome;
+  onCompleteShift: (
+    job: JobListing,
+    uncollectedTips: number,
+    performanceMultiplier?: number
+  ) => ShiftCompletionOutcome;
   onGoOpenFirstShop: () => void;
 }
 
@@ -87,6 +92,7 @@ export function CareerWorkspace({
   const [activeShiftJob, setActiveShiftJob] = useState<JobListing | null>(null);
 
   const career = state.career ?? createInitialCareerState();
+  const dailyShiftStatus = useMemo(() => getDailyShiftStatus(state), [state]);
   const currentRank = getCareerRankDef(career.rankId);
   const nextRank = getNextCareerRank(career.rankId);
   const activeProv = getProvinceByPlate(selectedCityPlate);
@@ -134,6 +140,7 @@ export function CareerWorkspace({
       <ShiftScene2D
         job={activeShiftJob}
         career={career}
+        dailyShiftStatus={dailyShiftStatus}
         playerCash={state.cash}
         ownBusinessCount={state.businesses.length}
         characterName={characterName}
@@ -158,9 +165,22 @@ export function CareerWorkspace({
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-wide text-slate-100 lg:text-xl">
-            KİŞİSEL &amp; İŞ HAYATI
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold tracking-wide text-slate-100 lg:text-xl">
+              KİŞİSEL &amp; İŞ HAYATI
+            </h2>
+            <span
+              data-testid="daily-shift-limit-badge"
+              className={`rounded-lg border px-2.5 py-0.5 font-mono-num text-[11px] font-bold ${
+                dailyShiftStatus.canStartShift
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                  : 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+              }`}
+            >
+              Bugünkü Vardiya: {dailyShiftStatus.shiftsUsedToday}/{dailyShiftStatus.dailyLimit} · Kalan:{' '}
+              {dailyShiftStatus.shiftsRemainingToday}
+            </span>
+          </div>
           <p className="text-xs text-slate-400">
             {activeProv.code} {activeProv.name} açık iş ilanları · Statü:{' '}
             <span className="font-semibold text-[#C8AE7D]">{currentRank.title}</span>
@@ -206,6 +226,17 @@ export function CareerWorkspace({
           </select>
         </div>
       </div>
+
+      {/* Daily Shift Exhausted Alert Banner */}
+      {!dailyShiftStatus.canStartShift && (
+        <div
+          data-testid="daily-shift-limit-exhausted"
+          className="rounded-[16px] border border-rose-500/45 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
+        >
+          <strong className="font-bold">Günlük Vardiya Limitine Ulaşıldı ({dailyShiftStatus.dailyLimit}/{dailyShiftStatus.dailyLimit}):</strong>{' '}
+          Bugünkü çalışma hakkınızı tamamladınız. Üst bardan zamanı ilerletip yeni oyun gününe geçtiğinizde vardiya haklarınız otomatik sıfırlanır.
+        </div>
+      )}
 
       {/* First Shop Capital Milestone Strip (Visible while player is saving for 1st business) */}
       {state.businesses.length === 0 && (
@@ -557,16 +588,26 @@ export function CareerWorkspace({
               <button
                 type="button"
                 data-testid="sign-contract-start-btn"
+                disabled={!dailyShiftStatus.canStartShift}
                 onClick={() => {
+                  if (!dailyShiftStatus.canStartShift) return;
                   soundEngine.playClick();
                   const jobToStart = contractJob;
                   setContractJob(null);
                   setActiveShiftJob(jobToStart);
                 }}
-                className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-[#C8AE7D] px-4 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E]"
+                className={`flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-[14px] px-4 text-xs font-bold ${
+                  dailyShiftStatus.canStartShift
+                    ? 'bg-[#C8AE7D] text-[#181F29] hover:bg-[#D2BB8E]'
+                    : 'cursor-not-allowed border border-rose-500/40 bg-rose-500/15 text-rose-200'
+                }`}
               >
                 <FileSignature className="h-4 w-4" strokeWidth={1.75} />
-                <span>Sözleşmeyi İmzala ve İşe Başla</span>
+                <span>
+                  {dailyShiftStatus.canStartShift
+                    ? `Sözleşmeyi İmzala ve Vardiyaya Başla (${dailyShiftStatus.shiftsRemainingToday}/${dailyShiftStatus.dailyLimit})`
+                    : 'Günlük Vardiya Limiti Doldu'}
+                </span>
               </button>
             </div>
           </div>

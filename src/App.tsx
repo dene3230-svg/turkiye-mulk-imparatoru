@@ -1705,8 +1705,27 @@ export default function App() {
     spawnCashPopup(credited);
   };
 
-  const handleCompleteCareerShift = (job: JobListing, uncollectedTips: number) => {
-    const outcome = completeCareerShift(empireRef.current, job, uncollectedTips, Date.now());
+  const handleCompleteCareerShift = (
+    job: JobListing,
+    uncollectedTips: number,
+    performanceMultiplier = 1.0
+  ) => {
+    const outcome = completeCareerShift(
+      empireRef.current,
+      job,
+      uncollectedTips,
+      Date.now(),
+      performanceMultiplier
+    );
+    if (outcome.limitReached) {
+      pushNotification(
+        'Günlük Vardiya Limiti Doldu',
+        'Bugünkü 4/4 vardiya hakkınızı kullandınız. Yeni oyun gününde otomatik yenilenir.',
+        'system',
+        true
+      );
+      return outcome;
+    }
     soundEngine.playUpgrade();
     setEmpire(outcome.state);
     const totalEarned = outcome.wagePaid + outcome.tipsIncluded + outcome.promotionBonus;
@@ -3991,11 +4010,11 @@ export default function App() {
                     !preselectedFranchise &&
                     !droppedPin &&
                     !selectedCompetitor && (
-                      <div className="pointer-events-none absolute bottom-3 left-1/2 z-[500] w-[min(90%,470px)] -translate-x-1/2 rounded-[16px] border border-[#334155] bg-[#222B38] px-3.5 py-2 text-center text-xs text-slate-200">
+                      <div className="pointer-events-none absolute bottom-3 left-1/2 z-[500] w-[min(86%,410px)] -translate-x-1/2 rounded-[14px] border border-[#334155] bg-[#222B38]/95 px-3 py-1.5 text-center text-[11px] text-slate-200">
                         <strong className="text-[#C8AE7D]">
                           {activeProvince.code} {activeProvince.name}:
                         </strong>{' '}
-                        İlçeleri görmek, iş ilanlarına ulaşmak veya şube kurmak için şehre tıklayın ya da &quot;Sadece Seçili Şehir&quot; moduna geçin.
+                        İlçe sınırları, iş ilanları ve yatırım puanları için şehre tıklayın.
                       </div>
                     )}
 
@@ -4428,6 +4447,13 @@ export default function App() {
         state={empire}
         companyName={empire.playerIpo?.holdingName ?? companyTier.title}
         netWorth={netWorth}
+        activeCityPlate={activeProvince.plate}
+        activeCityName={activeProvince.name}
+        chatMessages={chatMessages}
+        competitorBusinesses={competitorBusinesses}
+        onUpdateState={setEmpire}
+        onSendChatMessage={handleSendChat}
+        onNotify={(title, body) => pushNotification(title, body, 'milestone', false)}
         onUpgradeOfficeTier={handleUpgradeOfficeTier}
         onBuyOfficeUpgrade={handleBuyOfficeUpgrade}
         onBuyPersonalAsset={handleBuyPersonalAsset}

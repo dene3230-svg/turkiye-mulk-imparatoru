@@ -801,6 +801,8 @@ export interface EmpireState {
   unlockedCityPlates?: number[]; // v1.8.0: Starts with ONLY 1 chosen starting province; remaining 80 locked
   career?: CareerState; // v1.8.0: Employee -> Shift Work -> Promotion -> Entrepreneur loop
   character?: CharacterProfile; // v1.8.0: Customizable 2D character appearance, outfit & permanent starting trait
+  smartphone?: SmartphoneState; // v1.8.0: Interactive 2D smartphone (brands, themes, @handle, calls, casino)
+  accountLedger?: AccountTransaction[]; // v1.8.0: Live chronological cash movement history for Genel Bakış
   businesses: OwnedBusiness[];
   cityManagers: HiredStaff[]; // bolge_sorumlusu & genel_mudur executives
   candidatePool: StaffCandidate[]; // Renewable 1-5 star HR pool
@@ -1075,6 +1077,10 @@ export interface CareerState {
   activeJobCityPlate: number | null;
   activeJobDistrict: string | null;
   lastShiftAt?: number;
+  /** Number of shifts completed on `lastShiftDay` (capped by DAILY_SHIFT_LIMIT) */
+  shiftsToday?: number;
+  /** In-game day number corresponding to `shiftsToday` */
+  lastShiftDay?: number;
 }
 
 export interface ProvinceUnlockRequirement {
@@ -1188,6 +1194,72 @@ export interface CharacterProfile {
   secondaryTraitId?: CharacterTraitId | null;
 }
 
+// ── v1.8.0 Account Ledger & Interactive 2D Smartphone Types ───────────────────
 
+export type AccountTransactionCategory =
+  | 'vardiya'
+  | 'bahsis'
+  | 'isletme'
+  | 'telefon'
+  | 'oyun'
+  | 'finans'
+  | 'genel';
 
+export interface AccountTransaction {
+  id: string;
+  day: number;
+  clockLabel: string;
+  timestamp: number;
+  type: 'income' | 'expense';
+  category: AccountTransactionCategory;
+  title: string;
+  detail?: string;
+  amount: number;
+  balanceAfter: number;
+}
 
+export type SmartphoneModelId =
+  | 'turka_nova'
+  | 'bosphorus_edge'
+  | 'anatolia_titan'
+  | 'lumina_fold';
+
+export type SmartphoneThemeId =
+  | 'slate_classic'
+  | 'emerald_vault'
+  | 'bosphorus_sky'
+  | 'sunset_coral'
+  | 'royal_gold';
+
+export interface SmartphoneDirectMessage {
+  id: string;
+  contactId: string;
+  contactName: string;
+  sender: 'me' | 'them';
+  text: string;
+  timestamp: number;
+}
+
+export interface SmartphoneCallLogItem {
+  id: string;
+  contactId: string;
+  contactName: string;
+  contactRole: string;
+  durationSec: number;
+  timestamp: number;
+  summary: string;
+}
+
+export interface SmartphoneState {
+  modelId: SmartphoneModelId;
+  ownedModelIds: SmartphoneModelId[];
+  themeId: SmartphoneThemeId;
+  ownedThemeIds: SmartphoneThemeId[];
+  handle: string;
+  ownedHandles: string[];
+  dmHistory: SmartphoneDirectMessage[];
+  callLog: SmartphoneCallLogItem[];
+  slotSpins: number;
+  rouletteSpins: number;
+  totalCasinoNet: number;
+}

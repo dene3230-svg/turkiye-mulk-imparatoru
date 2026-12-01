@@ -1,20 +1,20 @@
+import turkeyProvincesRaw from '../data/turkeyProvincesGeo.json';
+import turkeyDistrictsRaw from '../data/turkeyDistrictsGeo.json';
 import { TURKEY_PROVINCES, getProvinceByPlate } from './provinces81';
 import type { ProvinceInfo } from '../types/game';
 
 /**
- * Pure deterministic Vector SVG Geometry Engine for Turkey (81 Provinces + Real Districts).
+ * Official Geographic Vector SVG Engine for Turkey (81 Provinces + 973 Official Districts).
  *
- * Uses accurate geographical coastlines (Thrace + Anatolian Peninsula) projected into an
- * equirectangular-aspect-corrected SVG coordinate space (1000 x 460) and partitions the
- * land mass via exact Sutherland-Hodgman half-plane Voronoi clipping so every one of the
- * 81 provinces has a crisp, gap-free, geographically positioned polygon, and every selected
- * province cleanly subdivides into its real districts!
+ * Geometry is pre-projected from official geoBoundaries WGS84 ADM1 (81 provinces) and
+ * ADM2 (973 districts) administrative boundaries into an aspect-accurate SVG coordinate
+ * space (1000 x 460) so coastlines, provincial borders, and every single district polygon
+ * align 1:1 with real GPS coordinates (lat/lng) with zero runtime network dependencies.
  */
 
 export const SVG_MAP_WIDTH = 1000;
 export const SVG_MAP_HEIGHT = 460;
 
-// Geographic bounding box covering all 81 Turkish provinces cleanly with coastal margin
 const LON_MIN = 25.55;
 const LON_MAX = 44.95;
 const LAT_MIN = 35.72;
@@ -24,6 +24,16 @@ export interface SvgPoint {
   x: number;
   y: number;
 }
+
+export type DistrictArchetype =
+  | 'merkez'
+  | 'metropol'
+  | 'turizm'
+  | 'sanayi'
+  | 'ticaret'
+  | 'gelisen';
+
+export type InvestmentGrade = 'A+' | 'A' | 'B+' | 'B' | 'C+';
 
 export interface ProvinceVectorShape {
   plate: number;
@@ -35,6 +45,7 @@ export interface ProvinceVectorShape {
   labelX: number;
   labelY: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  districtCount: number;
 }
 
 export interface DistrictVectorShape {
@@ -47,10 +58,44 @@ export interface DistrictVectorShape {
   centerY: number;
   lat: number;
   lng: number;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  area: number;
+  isCenter: boolean;
+  districtType: DistrictArchetype;
+  tierLabel: string;
   footTraffic: number;
   businessDemand: number;
+  tourismPotential: number;
+  landMultiplier: number;
+  investmentScore: number;
+  investmentGrade: InvestmentGrade;
   jobCount: number;
+  avgDailyWage: number;
+  recommendedSectors: string[];
+  summaryNote: string;
 }
+
+interface RawProvinceGeo {
+  plate: number;
+  d: string;
+  lx: number;
+  ly: number;
+  b: number[];
+}
+
+interface RawDistrictGeo {
+  n: string;
+  d: string;
+  cx: number;
+  cy: number;
+  lat: number;
+  lng: number;
+  a: number;
+  b: number[];
+}
+
+const RAW_PROVINCE_GEO = turkeyProvincesRaw as RawProvinceGeo[];
+const RAW_DISTRICT_GEO = turkeyDistrictsRaw as Record<string, RawDistrictGeo[]>;
 
 export function projectLatLngToSvg(lat: number, lng: number): SvgPoint {
   const padX = 24;
@@ -78,93 +123,7 @@ export function svgPointToLatLng(x: number, y: number): { lat: number; lng: numb
   };
 }
 
-// High-detail accurate geographic boundary of Turkey in [lng, lat] pairs (clockwise)
-// Includes Thrace, Gallipoli, Aegean bays, Mediterranean coast, Hatay, Syrian/Iraqi/Iranian/Armenian/Georgian borders, and Black Sea coast.
-const TURKEY_OUTLINE_LON_LAT: Array<[number, number]> = [
-  // Thrace & Marmara North
-  [26.05, 40.62],
-  [26.35, 41.32],
-  [26.52, 41.72],
-  [26.82, 41.98],
-  [27.45, 42.02],
-  [28.02, 41.98],
-  [28.42, 41.48],
-  [28.95, 41.24],
-  // Bosphorus -> Black Sea Coast (West to East)
-  [29.32, 41.22],
-  [30.15, 41.18],
-  [31.12, 41.16],
-  [31.78, 41.52],
-  [32.35, 41.75],
-  [33.15, 41.96],
-  [34.12, 42.02],
-  [35.15, 42.08],
-  [35.55, 41.68],
-  [36.32, 41.38],
-  [37.25, 41.14],
-  [38.05, 41.02],
-  [38.88, 41.01],
-  [39.72, 41.06],
-  [40.55, 41.12],
-  [41.54, 41.52],
-  // Georgia & Armenia Border
-  [42.18, 41.58],
-  [42.85, 41.42],
-  [43.45, 41.12],
-  [43.65, 40.58],
-  [43.75, 40.12],
-  [44.45, 39.92],
-  [44.81, 39.65],
-  // Iran Border
-  [44.48, 39.22],
-  [44.38, 38.62],
-  [44.46, 38.08],
-  [44.78, 37.38],
-  [44.45, 37.14],
-  // Iraq & Syria Border
-  [43.52, 37.24],
-  [42.45, 37.14],
-  [41.45, 37.06],
-  [40.42, 37.04],
-  [39.22, 36.74],
-  [38.02, 36.82],
-  [36.88, 36.74],
-  // Hatay peninsula
-  [36.68, 36.22],
-  [36.18, 35.84],
-  [35.88, 36.12],
-  [36.14, 36.68],
-  // Mediterranean Coast (East to West)
-  [35.58, 36.78],
-  [34.72, 36.76],
-  [33.86, 36.28],
-  [32.85, 36.04],
-  [32.02, 36.52],
-  [31.32, 36.76],
-  [30.68, 36.86],
-  [30.42, 36.25],
-  [29.64, 36.18],
-  [29.02, 36.64],
-  [28.24, 36.72],
-  [27.44, 36.72],
-  // Aegean Coast (South to North)
-  [27.32, 37.04],
-  [27.55, 37.38],
-  [27.22, 37.76],
-  [26.95, 38.15],
-  [26.42, 38.34],
-  [26.86, 38.68],
-  [26.92, 39.18],
-  [26.55, 39.52],
-  [26.06, 39.55],
-  [26.14, 40.02],
-  [26.62, 40.38],
-  [26.95, 40.42],
-  // Close back toward Gallipoli/Thrace
-  [26.32, 40.54],
-];
-
-// Decorative inland lakes / Marmara Sea silhouettes for crisp geographical orientation
+// Decorative inland lakes / Marmara Sea silhouettes for crisp cartographic context
 export const MARMARA_SEA_POINTS: Array<[number, number]> = [
   [27.25, 40.82],
   [28.15, 40.96],
@@ -202,100 +161,276 @@ function pointsToPathD(pts: SvgPoint[]): string {
   );
 }
 
-/**
- * Clips a polygon against the half-plane defined by:
- *   dot(P - mid, normal) <= 0
- * where points strictly closer to `siteA` than `siteB` are kept.
- */
-function clipPolygonByBisector(
-  poly: SvgPoint[],
-  siteA: SvgPoint,
-  siteB: SvgPoint
-): SvgPoint[] {
-  if (poly.length === 0) return [];
-  const mx = (siteA.x + siteB.x) * 0.5;
-  const my = (siteA.y + siteB.y) * 0.5;
-  const nx = siteB.x - siteA.x;
-  const ny = siteB.y - siteA.y;
-
-  const evalFn = (p: SvgPoint) => (p.x - mx) * nx + (p.y - my) * ny;
-  const out: SvgPoint[] = [];
-
-  for (let i = 0; i < poly.length; i += 1) {
-    const curr = poly[i];
-    const prev = poly[(i + poly.length - 1) % poly.length];
-    const dCurr = evalFn(curr);
-    const dPrev = evalFn(prev);
-    const currIn = dCurr <= 1e-6;
-    const prevIn = dPrev <= 1e-6;
-
-    if (currIn !== prevIn) {
-      const denom = dPrev - dCurr;
-      const t = Math.abs(denom) > 1e-9 ? dPrev / denom : 0.5;
-      out.push({
-        x: prev.x + t * (curr.x - prev.x),
-        y: prev.y + t * (curr.y - prev.y),
-      });
-    }
-    if (currIn) {
-      out.push(curr);
+function parsePrimaryRingFromPathD(pathD: string): SvgPoint[] {
+  const firstSubPath = pathD.split('Z')[0] ?? '';
+  const tokens = firstSubPath.replace(/[ML]/g, ' ').trim().split(/\s+/);
+  const pts: SvgPoint[] = [];
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const [xs, ys] = tok.split(',');
+    const x = Number(xs);
+    const y = Number(ys);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      pts.push({ x, y });
     }
   }
-  return out;
+  return pts;
 }
 
-function computePolygonCentroidAndBounds(poly: SvgPoint[], fallback: SvgPoint): {
-  cx: number;
-  cy: number;
-  bounds: { minX: number; minY: number; maxX: number; maxY: number };
-} {
-  if (poly.length === 0) {
-    return {
-      cx: fallback.x,
-      cy: fallback.y,
-      bounds: {
-        minX: fallback.x - 10,
-        minY: fallback.y - 10,
-        maxX: fallback.x + 10,
-        maxY: fallback.y + 10,
-      },
-    };
-  }
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let area2 = 0;
-  let cxAcc = 0;
-  let cyAcc = 0;
+function normalizeTrKey(name: string): string {
+  return name
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'ı')
+    .toLowerCase()
+    .replace(/[ıîìí]/g, 'i')
+    .replace(/[âàá]/g, 'a')
+    .replace(/[ûùú]/g, 'u')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]/g, '');
+}
 
-  for (let i = 0; i < poly.length; i += 1) {
-    const p = poly[i];
-    const q = poly[(i + 1) % poly.length];
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
-    const cross = p.x * q.y - q.x * p.y;
-    area2 += cross;
-    cxAcc += (p.x + q.x) * cross;
-    cyAcc += (p.y + q.y) * cross;
+// ============================================================================
+// REAL TURKISH DISTRICT ECONOMIC ARCHETYPE CLASSIFICATION
+// ============================================================================
+
+// Metropolitan core & major central districts across Turkey's 30 metropolitan cities
+const METROPOLITAN_CORES = new Set([
+  'besiktas', 'kadikoy', 'sisli', 'beyoglu', 'uskudar', 'bakirkoy', 'atasehir', 'fatih', 'sariyer', 'maltepe', 'kartal', 'umraniye', 'zeytinburnu', 'kagithane', 'bahcelievler', 'eyupsultan',
+  'cankaya', 'yenimahalle', 'kecioren', 'etimesgut', 'altindag', 'mamak', 'golbasi',
+  'konak', 'karsiyaka', 'bornova', 'bayrakli', 'buca', 'gaziemir', 'balcova', 'cigli', 'narlidere',
+  'muratpasa', 'konyaalti', 'kepez',
+  'nilufer', 'osmangazi', 'yildirim',
+  'seyhan', 'cukurova', 'yuregir',
+  'selcuklu', 'meram', 'karatay',
+  'sehitkamil', 'sahinbey',
+  'kayapinar', 'yenisehir', 'baglar', 'sur',
+  'mezitli', 'toroslar', 'akdeniz',
+  'melikgazi', 'kocasinan', 'talas',
+  'odunpazari', 'tepebasi',
+  'izmit', 'basiskele',
+  'ortahisar', 'ilkadim', 'atakum', 'canik',
+  'efeler', 'pamukkale', 'merkezefendi',
+  'karesi', 'altieylul',
+  'yunusemre', 'sehzadeler',
+  'onikisubat', 'dulkadiroglu',
+  'artuklu', 'mentese', 'altinordu', 'adapazari', 'serdivan', 'suleymanpasa',
+  'haliliye', 'karakopru', 'eyyubiye',
+  'ipekyolu', 'tusba', 'edremit',
+  'yakutiye', 'aziziye',
+  'yesilyurt', 'battalgazi',
+  'antakya', 'defne',
+]);
+
+// Prime Turkish tourism, coastal, thermal, lake & heritage districts
+const TOURISM_DISTRICTS = new Set([
+  'egirdir', 'yenisarbademli', // Isparta lake & nature gems
+  'bodrum', 'fethiye', 'marmaris', 'datca', 'ortaca', 'dalaman', 'milas', 'ula', 'koycegiz', 'seydikemer',
+  'alanya', 'kemer', 'kas', 'manavgat', 'serik', 'finike', 'demre', 'kumluca', 'gazipasa',
+  'cesme', 'urla', 'seferihisar', 'foca', 'karaburun', 'dikili', 'selcuk', 'guzelbahce',
+  'kusadasi', 'didim', 'soke',
+  'ayvalik', 'burhaniye', 'erdek', 'gomec', 'marmara',
+  'bozcaada', 'gokceada', 'eceabat', 'gelibolu', 'ayvacik',
+  'urgup', 'avanos', 'nevsehir', 'uchisar', 'hacibektas',
+  'safranbolu', 'amasra', 'akcakoca', 'sapanca', 'cinarcik', 'termal', 'mudanya', 'iznik', 'sile', 'adalar',
+  'arsuz', 'samandag', 'silifke', 'anamur', 'erdemli', 'tasucu',
+  'palandoken', 'sarikamis', 'camlihemsin', 'ardesen', 'caykara', 'macka', 'akcaabat', 'yomra',
+  'midyat', 'hasankeyf', 'halfeti', 'ahlat', 'tatvan', 'sandikli', 'yesilova', 'mengen', 'mudurnu',
+  'kizilcahamam', 'beypazari', 'cildir', 'kemaliye', 'divrigi', 'sinop', 'gerze', 'hopa', 'arhavi',
+  'kartepe', 'kandira', 'karasu', 'igdir', 'dogubayazit', 'kale',
+]);
+
+// Major industrial, port, logistics, agricultural-trade & organized industrial zone districts
+const INDUSTRIAL_DISTRICTS = new Set([
+  'gebze', 'dilovasi', 'korfez', 'cayirova', 'darica', 'golcuk', 'derince',
+  'corlu', 'cerkezkoy', 'kapakli', 'ergene',
+  'tuzla', 'pendik', 'basaksehir', 'arnavutkoy', 'beylikduzu', 'esenyurt', 'avcilar', 'bagcilar', 'gungoren', 'esenler', 'sultangazi', 'sancaktepe', 'cekmekoy', 'silivri', 'buyukcekmece',
+  'sincan', 'kahramankazan', 'polatli', 'akyurt', 'pursaklar', 'cubuk',
+  'aliaga', 'torbali', 'kemalpasa', 'menemen', 'bergama', 'odemis', 'tire',
+  'inegol', 'gemlik', 'orhangazi', 'karacabey', 'mustafakemalpasa',
+  'bandirma', 'gonen', 'bigadic',
+  'iskenderun', 'dortyol', 'payas', 'erzin', 'kirikhan', 'reyhanli',
+  'tarsus', 'ceyhan', 'kozan', 'imamoglu',
+  'eregli', 'caycuma', 'devrek', 'alapli',
+  'bozuyuk', 'akhisar', 'turgutlu', 'salihli', 'soma', 'alasehir',
+  'nazilli', 'civril', 'saraykoy', 'honaz',
+  'nizip', 'islahiye', 'kadirli', 'duzici', 'elbistan', 'afsin',
+  'biga', 'can', 'luleburgaz', 'babaeski', 'kesan', 'uzunkopru',
+  'merzifon', 'suluova', 'sungurlu', 'osmancik', 'bafra', 'carsamba', 'terme', 'unye', 'fatsa', 'bulancak', 'gorele',
+  'erbaa', 'turhal', 'niksar', 'zile', 'boyabat', 'tosya', 'gerede', 'hendek', 'akyazi', 'arifiye', 'erenler',
+  'altinova', 'ciftlikkoy', 'tavsanli', 'simav', 'gediz', 'banaz', 'esme', 'bucak',
+  'yalvac', 'keciborlu', 'sarkikaraagac', // Isparta regional commercial/trade centers
+  'akşehir', 'aksehir', 'beysehir', 'seydisehir', 'cumra', 'ilgin', 'karapinar', 'kulu', 'cihanbeyli',
+  'bor', 'develi', 'yahyali', 'sorgun', 'yerkoy', 'sarkisla', 'ermenek', 'yahsihan',
+  'kiziltepe', 'nusaybin', 'cizre', 'silopi', 'siverek', 'viransehir', 'suruc', 'birecik', 'akcakale', 'ceylanpinar',
+  'kahta', 'besni', 'dogansehir', 'kovancilar', 'ercis', 'patnos', 'yuksekova', 'bulanik', 'malazgirt', 'kurtalan', 'kozluk',
+  'dinar', 'bolvadin', 'emirdag', 'cay', 'suhut', 'ortakoy',
+]);
+
+function deterministicHash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function classifyDistrict(
+  plate: number,
+  raw: RawDistrictGeo,
+  prov: ProvinceInfo,
+  provCenterSvg: SvgPoint,
+  provSpan: number
+): Omit<
+  DistrictVectorShape,
+  'id' | 'name' | 'provincePlate' | 'pathD' | 'polygon' | 'centerX' | 'centerY' | 'lat' | 'lng' | 'bounds' | 'area'
+> {
+  const norm = normalizeTrKey(raw.n);
+  const hash = deterministicHash(`${plate}:${norm}`);
+  const jitterA = ((hash % 17) - 8) * 0.01; // -0.08 .. +0.08
+  const jitterB = (((hash >> 5) % 15) - 7) * 0.01; // -0.07 .. +0.07
+
+  const distFromCenter = Math.hypot(raw.cx - provCenterSvg.x, raw.cy - provCenterSvg.y);
+  const relDist = Math.min(1.5, distFromCenter / Math.max(8, provSpan * 0.55));
+  const proximityBoost = Math.max(0.82, 1.12 - relDist * 0.24);
+
+  const isMerkez = norm === 'merkez';
+  const isMetroCore = METROPOLITAN_CORES.has(norm);
+  const isTourism = TOURISM_DISTRICTS.has(norm);
+  const isIndustrial = INDUSTRIAL_DISTRICTS.has(norm);
+
+  let districtType: DistrictArchetype;
+  let tierLabel: string;
+  let footTraffic: number;
+  let businessDemand: number;
+  let tourismPotential: number;
+  let landMultiplier: number;
+  let recommendedSectors: string[];
+  let summaryNote: string;
+
+  if (isMerkez) {
+    districtType = 'merkez';
+    tierLabel = 'Merkez İlçe';
+    footTraffic = prov.footTraffic * (1.14 + jitterA * 0.4);
+    businessDemand = prov.business * (1.16 + jitterB * 0.4);
+    tourismPotential = prov.tourism * (1.02 + jitterA * 0.3);
+    landMultiplier = prov.landMultiplier * (1.08 + jitterB * 0.3);
+    recommendedSectors = ['Kafe & Restoran', 'Perakende & Mağaza', 'Ofis & Finans'];
+    summaryNote = `${prov.name} il merkezinin ticaret odağı; yüksek yaya trafiği ve geniş iş ilanı hacmi.`;
+  } else if (isMetroCore) {
+    districtType = 'metropol';
+    tierLabel = 'Metropol Çekirdek';
+    footTraffic = prov.footTraffic * (1.12 + jitterA * 0.6);
+    businessDemand = prov.business * (1.15 + jitterB * 0.6);
+    tourismPotential = prov.tourism * (1.05 + jitterA * 0.5);
+    landMultiplier = prov.landMultiplier * (1.12 + jitterB * 0.5);
+    recommendedSectors = ['Kafe & Restoran', 'Teknoloji & Ofis', 'Perakende'];
+    summaryNote = `${prov.name} metropol hattında yoğun müşteri akışı ve yüksek kurumsal yatırım getirisi.`;
+  } else if (isTourism) {
+    districtType = 'turizm';
+    tierLabel = 'Turizm & Sahil';
+    footTraffic = prov.footTraffic * (1.02 + jitterA * 0.5);
+    businessDemand = prov.business * (0.98 + jitterB * 0.5);
+    tourismPotential = prov.tourism * (1.28 + Math.abs(jitterA) * 0.7);
+    landMultiplier = prov.landMultiplier * (1.04 + jitterB * 0.5);
+    recommendedSectors = ['Otel & Turizm', 'Kafe & Restoran', 'Butik Mağaza'];
+    summaryNote = `Turizm ve ziyaretçi cazibesi güçlü; konaklama, kafe ve yüksek bahşişli servis işleri öne çıkar.`;
+  } else if (isIndustrial) {
+    districtType = 'sanayi';
+    tierLabel = 'Sanayi & Ticaret';
+    footTraffic = prov.footTraffic * (0.98 + jitterA * 0.5);
+    businessDemand = prov.business * (1.1 + jitterB * 0.5);
+    tourismPotential = prov.tourism * (0.86 + jitterA * 0.3);
+    landMultiplier = prov.landMultiplier * (0.96 + jitterB * 0.4);
+    recommendedSectors = ['Üretim & Lojistik', 'Süpermarket', 'Oto & Servis'];
+    summaryNote = `Üretim, lojistik ve bölgesel ticaret yoğun; dengeli kira maliyetleri ve istikrarlı işgücü talebi.`;
+  } else if (relDist < 0.42) {
+    districtType = 'ticaret';
+    tierLabel = 'Ticaret Merkezi';
+    footTraffic = prov.footTraffic * (0.94 * proximityBoost + jitterA * 0.4);
+    businessDemand = prov.business * (0.96 * proximityBoost + jitterB * 0.4);
+    tourismPotential = prov.tourism * (0.92 + jitterA * 0.3);
+    landMultiplier = prov.landMultiplier * (0.9 + jitterB * 0.4);
+    recommendedSectors = ['Süpermarket', 'Kafe & Lokanta', 'Perakende'];
+    summaryNote = `Merkeze yakın gelişen yerleşim aksı; ulaşılabilir dükkan kiralarıyla ilk şube için verimli.`;
+  } else {
+    districtType = 'gelisen';
+    tierLabel = 'Gelişen İlçe';
+    footTraffic = prov.footTraffic * (0.84 * proximityBoost + jitterA * 0.35);
+    businessDemand = prov.business * (0.85 * proximityBoost + jitterB * 0.35);
+    tourismPotential = prov.tourism * (0.88 + jitterA * 0.4);
+    landMultiplier = prov.landMultiplier * (0.82 + jitterB * 0.35);
+    recommendedSectors = ['Yerel Market', 'Kafe & Lokanta', 'Tarım & Gıda'];
+    summaryNote = `Düşük başlangıç kirası ve az rekabet; düşük maliyetli ilk yatırım ve yerel hizmetler için uygun.`;
   }
 
-  if (Math.abs(area2) > 1e-4) {
-    return {
-      cx: Number((cxAcc / (3 * area2)).toFixed(1)),
-      cy: Number((cyAcc / (3 * area2)).toFixed(1)),
-      bounds: { minX, minY, maxX, maxY },
-    };
-  }
+  const clamp = (v: number, min: number, max: number) =>
+    Number(Math.max(min, Math.min(max, v)).toFixed(2));
 
-  const avgX = poly.reduce((s, p) => s + p.x, 0) / poly.length;
-  const avgY = poly.reduce((s, p) => s + p.y, 0) / poly.length;
+  footTraffic = clamp(footTraffic, 0.72, 1.85);
+  businessDemand = clamp(businessDemand, 0.72, 1.88);
+  tourismPotential = clamp(tourismPotential, 0.7, 1.95);
+  landMultiplier = clamp(landMultiplier, 0.68, 1.85);
+
+  // Investment score 38..99 weighted by traffic, commercial demand, tourism, and rent efficiency
+  const rawScore =
+    footTraffic * 26 +
+    businessDemand * 28 +
+    tourismPotential * 16 -
+    (landMultiplier - 1.0) * 6;
+  const investmentScore = Math.max(38, Math.min(99, Math.round(rawScore)));
+
+  const investmentGrade: InvestmentGrade =
+    investmentScore >= 86
+      ? 'A+'
+      : investmentScore >= 76
+        ? 'A'
+        : investmentScore >= 66
+          ? 'B+'
+          : investmentScore >= 56
+            ? 'B'
+            : 'C+';
+
+  // Active job listing volume in this district (3..12)
+  const baseJobs =
+    districtType === 'merkez' || districtType === 'metropol'
+      ? 8
+      : districtType === 'turizm' || districtType === 'sanayi'
+        ? 6
+        : districtType === 'ticaret'
+          ? 5
+          : 4;
+  const jobCount = Math.max(
+    3,
+    Math.min(12, baseJobs + Math.round((footTraffic - 1.05) * 4) + (hash % 2))
+  );
+
+  // Realistic average daily shift wage in TL reflecting province + district commercial strength
+  const avgDailyWage =
+    Math.round(
+      ((2_550 + (businessDemand - 0.8) * 1_150 + (footTraffic - 0.8) * 650) *
+        (0.92 + Math.max(0.85, prov.landMultiplier) * 0.1)) /
+        50
+    ) * 50;
+
   return {
-    cx: Number(avgX.toFixed(1)),
-    cy: Number(avgY.toFixed(1)),
-    bounds: { minX, minY, maxX, maxY },
+    isCenter: isMerkez || isMetroCore,
+    districtType,
+    tierLabel,
+    footTraffic,
+    businessDemand,
+    tourismPotential,
+    landMultiplier,
+    investmentScore,
+    investmentGrade,
+    jobCount,
+    avgDailyWage,
+    recommendedSectors,
+    summaryNote,
   };
 }
 
@@ -303,13 +438,27 @@ let cachedTurkeyOutlinePath: string | null = null;
 let cachedProvinceShapes: ProvinceVectorShape[] | null = null;
 const districtCache = new Map<number, DistrictVectorShape[]>();
 
-export function getTurkeyOutlineSvgPoints(): SvgPoint[] {
-  return TURKEY_OUTLINE_LON_LAT.map(([lng, lat]) => projectLatLngToSvg(lat, lng));
+export function getTotalOfficialDistrictCount(): number {
+  let count = 0;
+  for (const list of Object.values(RAW_DISTRICT_GEO)) {
+    count += list.length;
+  }
+  return count;
 }
 
+export function getOfficialDistrictNamesForProvince(plate: number): string[] {
+  const list = RAW_DISTRICT_GEO[String(plate)];
+  if (!list || list.length === 0) return ['Merkez'];
+  return list.map((d) => d.n);
+}
+
+/**
+ * Returns a combined Turkey silhouette path (all 81 official province polygons merged)
+ * for subtle backdrop stroke/fill beneath the interactive province layer.
+ */
 export function getTurkeyOutlinePathD(): string {
   if (!cachedTurkeyOutlinePath) {
-    cachedTurkeyOutlinePath = pointsToPathD(getTurkeyOutlineSvgPoints());
+    cachedTurkeyOutlinePath = RAW_PROVINCE_GEO.map((p) => p.d).join(' ');
   }
   return cachedTurkeyOutlinePath;
 }
@@ -319,50 +468,50 @@ export function getWaterFeaturePathD(coords: Array<[number, number]>): string {
 }
 
 /**
- * Computes and caches gap-free SVG polygons for all 81 Turkish provinces.
+ * Returns official WGS84-derived SVG polygons for all 81 Turkish provinces.
  */
 export function getAllProvinceVectorShapes(): ProvinceVectorShape[] {
   if (cachedProvinceShapes) return cachedProvinceShapes;
 
-  const basePoly = getTurkeyOutlineSvgPoints();
-  const sites = TURKEY_PROVINCES.map((p) => ({
-    prov: p,
-    pt: projectLatLngToSvg(p.lat, p.lng),
-  }));
+  const byPlate = new Map<number, RawProvinceGeo>(RAW_PROVINCE_GEO.map((p) => [p.plate, p]));
 
-  cachedProvinceShapes = sites.map(({ prov, pt }, idx) => {
-    let cell = basePoly;
-    for (let j = 0; j < sites.length; j += 1) {
-      if (j === idx) continue;
-      cell = clipPolygonByBisector(cell, pt, sites[j].pt);
-      if (cell.length < 3) break;
-    }
-
-    // Fallback diamond if an extreme edge ever collapsed
-    if (cell.length < 3) {
-      cell = [
-        { x: pt.x - 10, y: pt.y },
-        { x: pt.x, y: pt.y - 10 },
-        { x: pt.x + 10, y: pt.y },
-        { x: pt.x, y: pt.y + 10 },
+  cachedProvinceShapes = TURKEY_PROVINCES.map((prov) => {
+    const raw = byPlate.get(prov.plate);
+    const distList = RAW_DISTRICT_GEO[String(prov.plate)] ?? [];
+    if (!raw) {
+      const pt = projectLatLngToSvg(prov.lat, prov.lng);
+      const fallbackPoly = [
+        { x: pt.x - 8, y: pt.y },
+        { x: pt.x, y: pt.y - 8 },
+        { x: pt.x + 8, y: pt.y },
+        { x: pt.x, y: pt.y + 8 },
       ];
+      return {
+        plate: prov.plate,
+        code: prov.code,
+        name: prov.name,
+        region: prov.region,
+        pathD: pointsToPathD(fallbackPoly),
+        polygon: fallbackPoly,
+        labelX: pt.x,
+        labelY: pt.y,
+        bounds: { minX: pt.x - 8, minY: pt.y - 8, maxX: pt.x + 8, maxY: pt.y + 8 },
+        districtCount: distList.length,
+      };
     }
 
-    const { cx, cy, bounds } = computePolygonCentroidAndBounds(cell, pt);
-    // Blend centroid toward actual capital coordinate so labels stay centered nicely
-    const labelX = Number((cx * 0.65 + pt.x * 0.35).toFixed(1));
-    const labelY = Number((cy * 0.65 + pt.y * 0.35).toFixed(1));
-
+    const [minX, minY, maxX, maxY] = raw.b;
     return {
       plate: prov.plate,
       code: prov.code,
       name: prov.name,
       region: prov.region,
-      pathD: pointsToPathD(cell),
-      polygon: cell,
-      labelX,
-      labelY,
-      bounds,
+      pathD: raw.d,
+      polygon: parsePrimaryRingFromPathD(raw.d),
+      labelX: raw.lx,
+      labelY: raw.ly,
+      bounds: { minX, minY, maxX, maxY },
+      districtCount: distList.length,
     };
   });
 
@@ -375,82 +524,87 @@ export function getProvinceVectorShape(plate: number): ProvinceVectorShape {
 }
 
 /**
- * Generates clickable real district polygons inside a selected province's SVG polygon.
- * Used in "[ Sadece Seçili Şehir ]" mode so clicking any district opens jobs & investments!
+ * Returns ALL official geographic district polygons and economic/job profiles
+ * for any of Turkey's 81 provinces (973 official districts nationwide).
  */
 export function getProvinceDistrictShapes(plate: number): DistrictVectorShape[] {
   const existing = districtCache.get(plate);
   if (existing) return existing;
 
   const prov = getProvinceByPlate(plate);
-  const shape = getProvinceVectorShape(plate);
-  const districts = prov.districts.length > 0 ? prov.districts : ['Merkez'];
-  const { minX, minY, maxX, maxY } = shape.bounds;
-  const spanX = Math.max(12, maxX - minX);
-  const spanY = Math.max(12, maxY - minY);
-  const midX = (minX + maxX) * 0.5;
-  const midY = (minY + maxY) * 0.5;
+  const provShape = getProvinceVectorShape(plate);
+  const rawList = RAW_DISTRICT_GEO[String(plate)] ?? [];
 
-  // Deterministic golden-angle sunflower seed placement inside the province bounding box
-  // gives natural, balanced, distinct district polygons with zero overlaps!
-  const districtSeeds: SvgPoint[] = districts.map((_, idx) => {
-    if (districts.length === 1) {
-      return { x: midX, y: midY };
-    }
-    if (idx === 0) {
-      return { x: shape.labelX, y: shape.labelY };
-    }
-    const ringIdx = idx - 1;
-    const totalRing = Math.max(1, districts.length - 1);
-    const angle = (ringIdx / totalRing) * Math.PI * 2 + (plate % 7) * 0.45;
-    const radiusScale = 0.28 + ((idx * 17) % 10) * 0.016;
-    return {
-      x: midX + Math.cos(angle) * spanX * radiusScale,
-      y: midY + Math.sin(angle) * spanY * radiusScale,
-    };
-  });
+  const provCenterSvg = projectLatLngToSvg(prov.lat, prov.lng);
+  const provSpan = Math.max(
+    10,
+    provShape.bounds.maxX - provShape.bounds.minX,
+    provShape.bounds.maxY - provShape.bounds.minY
+  );
 
-  const result: DistrictVectorShape[] = districts.map((name, idx) => {
-    let cell = shape.polygon;
-    for (let j = 0; j < districtSeeds.length; j += 1) {
-      if (j === idx) continue;
-      cell = clipPolygonByBisector(cell, districtSeeds[idx], districtSeeds[j]);
-      if (cell.length < 3) break;
-    }
-
-    if (cell.length < 3) {
-      const s = districtSeeds[idx];
-      cell = [
-        { x: s.x - 4, y: s.y },
-        { x: s.x, y: s.y - 4 },
-        { x: s.x + 4, y: s.y },
-        { x: s.x, y: s.y + 4 },
-      ];
-    }
-
-    const { cx, cy } = computePolygonCentroidAndBounds(cell, districtSeeds[idx]);
-    const geo = svgPointToLatLng(cx, cy);
-    const seedHash = (plate * 31 + idx * 17) % 100;
-    const footTraffic = Number((prov.footTraffic * (0.92 + (seedHash % 18) * 0.01)).toFixed(2));
-    const businessDemand = Number((prov.business * (0.9 + ((seedHash + 7) % 20) * 0.01)).toFixed(2));
-    const jobCount = 4 + (idx % 4);
-
+  const result: DistrictVectorShape[] = rawList.map((raw, idx) => {
+    const profile = classifyDistrict(plate, raw, prov, provCenterSvg, provSpan);
+    const [minX, minY, maxX, maxY] = raw.b;
     return {
       id: `dist-${plate}-${idx}`,
-      name,
+      name: raw.n,
       provincePlate: plate,
-      pathD: pointsToPathD(cell),
-      polygon: cell,
-      centerX: cx,
-      centerY: cy,
-      lat: geo.lat,
-      lng: geo.lng,
-      footTraffic,
-      businessDemand,
-      jobCount,
+      pathD: raw.d,
+      polygon: parsePrimaryRingFromPathD(raw.d),
+      centerX: raw.cx,
+      centerY: raw.cy,
+      lat: raw.lat,
+      lng: raw.lng,
+      bounds: { minX, minY, maxX, maxY },
+      area: raw.a,
+      ...profile,
     };
   });
 
   districtCache.set(plate, result);
   return result;
+}
+
+/**
+ * Looks up a specific district's full economic & geographic profile within a province.
+ */
+export function getDistrictProfile(
+  plate: number,
+  districtName?: string
+): DistrictVectorShape | null {
+  const list = getProvinceDistrictShapes(plate);
+  if (list.length === 0) return null;
+  if (!districtName || !districtName.trim()) {
+    return list.find((d) => d.isCenter) ?? list[0];
+  }
+  const target = normalizeTrKey(districtName);
+  return (
+    list.find((d) => normalizeTrKey(d.name) === target) ??
+    list.find((d) => normalizeTrKey(d.name).includes(target) || target.includes(normalizeTrKey(d.name))) ??
+    null
+  );
+}
+
+/**
+ * Finds the nearest official district within a province for a given GPS lat/lng coordinate.
+ */
+export function findNearestDistrictInProvince(
+  plate: number,
+  lat: number,
+  lng: number
+): DistrictVectorShape | null {
+  const list = getProvinceDistrictShapes(plate);
+  if (list.length === 0) return null;
+  let best = list[0];
+  let bestDistSq = Infinity;
+  for (const dist of list) {
+    const dLat = dist.lat - lat;
+    const dLng = (dist.lng - lng) * 0.78;
+    const sq = dLat * dLat + dLng * dLng;
+    if (sq < bestDistSq) {
+      bestDistSq = sq;
+      best = dist;
+    }
+  }
+  return best;
 }

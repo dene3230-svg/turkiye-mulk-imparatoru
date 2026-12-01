@@ -41,6 +41,8 @@ import {
   isParkingType,
 } from './catalog';
 import { DEFAULT_PROVINCE_PLATE, getProvinceByPlate, haversineMeters } from './provinces81';
+import { createInitialAccountLedger } from './accountLedger';
+import { createInitialSmartphoneState } from './smartphoneEngine';
 import {
   MAX_BRANCH_WORKERS,
   TURKEY_EMPLOYER_SGK_RATE,
@@ -261,6 +263,8 @@ export function createInitialEmpireState(
     unlockedCityPlates: [startingCityPlate],
     career: createInitialCareerState(),
     character,
+    smartphone: createInitialSmartphoneState(character?.name || 'patron'),
+    accountLedger: createInitialAccountLedger(STARTING_CASH, now, STARTING_GAME_MINUTES),
     businesses: [],
     cityManagers: [],
     candidatePool: generateCandidatePool(now, 'kafe'),

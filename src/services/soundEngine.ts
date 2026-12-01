@@ -78,6 +78,48 @@ class ProceduralSoundEngine {
   public playClick(): void {
     this.playTone(600, 0.04, 'sine', 0.035, 0);
   }
+
+  public playOrderSuccess(combo = 1): void {
+    const pitchBoost = Math.min(8, Math.max(0, combo - 1)) * 45;
+    this.playTone(587.33 + pitchBoost, 0.075, 'triangle', 0.065, 0);
+    this.playTone(880 + pitchBoost * 1.2, 0.12, 'sine', 0.075, 0.055);
+  }
+
+  public playOrderError(): void {
+    this.playTone(210, 0.14, 'sawtooth', 0.045, 0);
+    this.playTone(165, 0.18, 'triangle', 0.05, 0.08);
+  }
+
+  public playPhoneRing(): void {
+    this.playTone(440, 0.22, 'sine', 0.05, 0);
+    this.playTone(480, 0.22, 'sine', 0.04, 0.02);
+    this.playTone(440, 0.22, 'sine', 0.05, 0.3);
+    this.playTone(480, 0.22, 'sine', 0.04, 0.32);
+  }
+
+  public playPhoneAnswer(): void {
+    this.playTone(523.25, 0.08, 'sine', 0.06, 0);
+    this.playTone(783.99, 0.14, 'sine', 0.07, 0.07);
+  }
+
+  public playPhoneHangup(): void {
+    this.playTone(520, 0.09, 'sine', 0.055, 0);
+    this.playTone(340, 0.15, 'sine', 0.055, 0.08);
+  }
+
+  public playSlotSpin(): void {
+    for (let i = 0; i < 6; i += 1) {
+      this.playTone(320 + i * 55, 0.045, 'triangle', 0.04, i * 0.065);
+    }
+  }
+
+  public playSlotWin(): void {
+    this.playTone(523.25, 0.09, 'triangle', 0.08, 0);
+    this.playTone(659.25, 0.09, 'triangle', 0.08, 0.07);
+    this.playTone(783.99, 0.1, 'triangle', 0.085, 0.14);
+    this.playTone(1046.5, 0.24, 'sine', 0.095, 0.21);
+  }
 }
 
 export const soundEngine = new ProceduralSoundEngine();
+

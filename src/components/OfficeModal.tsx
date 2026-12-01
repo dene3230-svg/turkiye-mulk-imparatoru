@@ -17,7 +17,12 @@ import {
   Award,
   Briefcase,
 } from 'lucide-react';
-import type { EmpireState, OfficeTierId } from '../types/game';
+import type {
+  ChatMessage,
+  EmpireState,
+  OfficeTierId,
+  RemoteBusinessRecord,
+} from '../types/game';
 import {
   OFFICE_TIERS,
   OFFICE_UPGRADES,
@@ -28,6 +33,7 @@ import {
 } from '../game/officeEngine';
 import { formatGameClock, formatTL } from '../game/economy';
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
+import { InteractiveSmartphone2D } from './InteractiveSmartphone2D';
 
 export type OfficeModalTabId = 'design' | 'phone' | 'assets';
 
@@ -37,6 +43,13 @@ interface OfficeModalProps {
   state: EmpireState;
   companyName: string;
   netWorth: number;
+  activeCityPlate?: number;
+  activeCityName?: string;
+  chatMessages?: ChatMessage[];
+  competitorBusinesses?: RemoteBusinessRecord[];
+  onUpdateState?: (updater: (prev: EmpireState) => EmpireState) => void;
+  onSendChatMessage?: (channel: 'global' | string, text: string) => void;
+  onNotify?: (title: string, body: string) => void;
   onUpgradeOfficeTier: (tierId: OfficeTierId) => void;
   onBuyOfficeUpgrade: (upgradeId: string) => void;
   onBuyPersonalAsset: (assetId: string) => void;
@@ -120,6 +133,13 @@ export function OfficeModal({
   state,
   companyName,
   netWorth,
+  activeCityPlate,
+  activeCityName,
+  chatMessages = [],
+  competitorBusinesses = [],
+  onUpdateState,
+  onSendChatMessage,
+  onNotify,
   onUpgradeOfficeTier,
   onBuyOfficeUpgrade,
   onBuyPersonalAsset,
@@ -447,55 +467,41 @@ export function OfficeModal({
         )}
 
         {activeTab === 'phone' && (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="office-tab-phone">
-            {/* Executive Smartphone Frame */}
-            <section className="rounded-[20px] border-2 border-[#334155] bg-[#181F29] p-3.5 space-y-3">
-              {/* Phone Status Bar */}
-              <div className="flex items-center justify-between border-b border-[#334155] pb-2 text-[11px] font-semibold text-slate-300">
-                <span className="flex items-center gap-1.5">
-                  <Smartphone className="h-3.5 w-3.5 text-[#7E96B0]" />
-                  <strong className="text-white">{companyName}</strong>
-                </span>
-                <span className="font-mono-num text-[#C8AE7D]">{clock.compactLabel}</span>
-              </div>
+          <div
+            className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+            data-testid="office-tab-phone"
+          >
+            {/* Interactive Animated 2D Smartphone Hardware & Apps */}
+            <div className="flex justify-center lg:col-span-6">
+              <InteractiveSmartphone2D
+                state={state}
+                companyName={companyName}
+                netWorth={netWorth}
+                activeCityPlate={activeCityPlate}
+                activeCityName={activeCityName}
+                chatMessages={chatMessages}
+                competitorBusinesses={competitorBusinesses}
+                onUpdateState={(updater) => onUpdateState?.(updater)}
+                onSendChatMessage={onSendChatMessage}
+                onNotify={onNotify}
+                onQuickNavigate={(target) => {
+                  onClose();
+                  onQuickNavigate?.(target);
+                }}
+              />
+            </div>
 
-              {/* Phone KPI Grid */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-[#222B38] border border-[#334155] p-2.5">
-                  <div className="text-[10px] text-slate-400">Nakit Kasa</div>
-                  <div
-                    className={`font-mono-num text-sm font-black ${
-                      state.cash < 0 ? 'text-[#B86B5E]' : 'text-[#7A9E7E]'
-                    }`}
-                  >
-                    {formatTL(state.cash, true)}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#222B38] border border-[#334155] p-2.5">
-                  <div className="text-[10px] text-slate-400">Net Şirket Değeri</div>
-                  <div className="font-mono-num text-sm font-black text-white">
-                    {formatTL(netWorth, true)}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#222B38] border border-[#334155] p-2.5">
-                  <div className="text-[10px] text-slate-400">Firma Tanınırlığı</div>
-                  <div className="font-mono-num text-sm font-black text-[#7E96B0]">
-                    %{brandRecognition.toFixed(1)}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#222B38] border border-[#334155] p-2.5">
-                  <div className="text-[10px] text-slate-400">Ortalama Hizmet</div>
-                  <div className="font-mono-num text-sm font-black text-[#C8AE7D]">
-                    {avgServiceStars > 0 ? `${avgServiceStars.toFixed(1)} ★` : '—'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Executive Call Shortcuts */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
-                  <PhoneCall className="h-3.5 w-3.5 text-[#7A9E7E]" />
-                  Hızlı Yönetici Hatları
+            {/* Right Column: Executive Quick Lines + Live Customer Reviews */}
+            <div className="space-y-3 lg:col-span-6">
+              <section className="rounded-[20px] border border-[#334155] bg-[#181F29] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#334155] pb-2 text-[11px] font-semibold text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <PhoneCall className="h-3.5 w-3.5 text-emerald-400" />
+                    <strong className="text-white">Hızlı Yönetici Hatları</strong>
+                  </span>
+                  <span className="font-mono-num text-[#C8AE7D]">
+                    {clock.compactLabel} · {avgServiceStars > 0 ? `${avgServiceStars.toFixed(1)} ★` : 'Çalışan'}
+                  </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -504,10 +510,10 @@ export function OfficeModal({
                       onClose();
                       onQuickNavigate?.('banking');
                     }}
-                    className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#C8AE7D]/45 bg-[#C8AE7D]/15 px-2.5 text-xs font-bold text-[#C8AE7D] hover:bg-[#C8AE7D]/15"
+                    className="flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
                   >
                     <Landmark className="h-4 w-4 shrink-0" />
-                    <span>Banka Müşteri Hattı</span>
+                    <span>Banka Hattı</span>
                   </button>
                   <button
                     type="button"
@@ -515,10 +521,10 @@ export function OfficeModal({
                       onClose();
                       onQuickNavigate?.('hr');
                     }}
-                    className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#334155] bg-[#7E96B0]/15 px-2.5 text-xs font-bold text-[#7E96B0] hover:bg-[#7E96B0]/15"
+                    className="flex min-h-[40px] items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/10 px-2.5 text-xs font-bold text-sky-300 hover:bg-sky-500/20"
                   >
                     <Users className="h-4 w-4 shrink-0" />
-                    <span>İK & Kadro</span>
+                    <span>İK &amp; Kadro</span>
                   </button>
                   <button
                     type="button"
@@ -526,7 +532,7 @@ export function OfficeModal({
                       onClose();
                       onQuickNavigate?.('accounting');
                     }}
-                    className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 px-2.5 text-xs font-bold text-[#7A9E7E] hover:bg-[#7A9E7E]/15"
+                    className="flex min-h-[40px] items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
                   >
                     <Calculator className="h-4 w-4 shrink-0" />
                     <span>Mali Müşavir</span>
@@ -537,17 +543,16 @@ export function OfficeModal({
                       onClose();
                       onQuickNavigate?.('dayend');
                     }}
-                    className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#334155] bg-[#7E96B0]/15 px-2.5 text-xs font-bold text-[#7E96B0] hover:bg-[#7E96B0]/15"
+                    className="flex min-h-[40px] items-center gap-2 rounded-xl border border-violet-400/40 bg-violet-500/10 px-2.5 text-xs font-bold text-violet-300 hover:bg-violet-500/20"
                   >
                     <CalendarCheck2 className="h-4 w-4 shrink-0" />
                     <span>00:00 Gün Sonu</span>
                   </button>
                 </div>
-              </div>
-            </section>
+              </section>
 
-            {/* Live Customer Reviews & B2B Alerts */}
-            <section className="rounded-xl border border-[#334155] bg-[#222B38] p-3.5 space-y-2.5">
+              {/* Live Customer Reviews & B2B Alerts */}
+              <section className="rounded-[20px] border border-[#334155] bg-[#222B38] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black text-white flex items-center gap-1.5">
                   <Star className="h-4 w-4 text-[#C8AE7D]" />
@@ -596,6 +601,7 @@ export function OfficeModal({
                 </span>
               </div>
             </section>
+            </div>
           </div>
         )}
 

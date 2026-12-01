@@ -53,6 +53,11 @@ import {
 } from './BranchOperationsModals';
 import { HoldingReportsModal } from './HoldingReportsModal';
 import { OfficeInteriorPreview } from './OfficeInteriorPreview';
+import {
+  getSmartphoneModelById,
+  getSmartphoneState,
+  getSmartphoneThemeById,
+} from '../game/smartphoneEngine';
 
 /* ============================================================================
    1. FINANS WORKSPACE (3 Sütunlu Finans, Bankalar & Borsa Komuta Merkezi)
@@ -1163,6 +1168,9 @@ export function OfficeWorkspace({
   const ownedAssetsCount = (state.personalAssetIds ?? []).length;
   const personalAssetsVal = calculatePersonalAssetsValuation(state);
   const prestigePct = Math.max(0, Math.min(100, Math.round(metrics.officePrestige)));
+  const activePhone = getSmartphoneState(state);
+  const activePhoneModel = getSmartphoneModelById(activePhone.modelId);
+  const activePhoneTheme = getSmartphoneThemeById(activePhone.themeId);
 
   const canAffordNextTier =
     Boolean(nextTier) &&
@@ -1383,43 +1391,64 @@ export function OfficeWorkspace({
             </h2>
           </div>
 
-          {/* Card A — Akıllı Telefonum */}
+          {/* Card A — İnteraktif 2D Akıllı Telefonum */}
           <div
             data-testid="office-card-phone"
-            className="flex min-h-0 flex-1 flex-col justify-between rounded-[20px] border border-[#334155] bg-[#222B38] p-2 lg:p-3.5"
+            className="flex min-h-0 flex-1 flex-col justify-between rounded-[20px] border border-sky-400/45 bg-[#222B38] p-2 lg:p-3.5"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 lg:gap-2.5">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#7E96B0]/15 text-[#7E96B0] lg:h-10 lg:w-10">
+                <div
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border lg:h-10 lg:w-10"
+                  style={{
+                    borderColor: `${activePhoneModel.frameAccent}66`,
+                    backgroundColor: activePhoneTheme.accentSoftBg,
+                    color: activePhoneTheme.accentHex,
+                  }}
+                >
                   <Smartphone className="h-4 w-4 lg:h-5 lg:w-5" />
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <div className="text-[10px] font-extrabold tracking-wide text-white lg:text-xs">
-                    AKILLI TELEFONUM
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-extrabold tracking-wide text-white lg:text-xs">
+                      AKILLI TELEFONUM
+                    </span>
+                    <span
+                      data-testid="office-phone-handle-pill"
+                      className="truncate rounded-md bg-[#181F29] px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-amber-300"
+                    >
+                      {activePhone.handle}
+                    </span>
                   </div>
                   <div className="mt-0.5 truncate text-[9px] text-slate-300 lg:text-[11px]">
-                    Sosyal Medya & Mesajlar
+                    {activePhoneModel.name} · {activePhoneTheme.name}
                     {unreadNotifCount + chatCount > 0 && (
-                      <span className="ml-1 font-mono-num text-[#7E96B0]">
+                      <span className="ml-1 font-mono-num text-sky-300">
                         · {unreadNotifCount > 0 ? `${unreadNotifCount} yeni` : `${chatCount} msj`}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
-              <span className="font-mono-num text-[11px] font-extrabold text-[#7E96B0] lg:text-xs">
-                A
+              <span className="font-mono-num text-[11px] font-extrabold text-sky-300 lg:text-xs">
+                2D
               </span>
             </div>
 
-            <div className="mt-1.5 flex justify-end lg:mt-2">
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 lg:mt-2">
+              <div className="flex flex-wrap gap-1 text-[8.5px] font-semibold text-slate-300 lg:text-[9.5px]">
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-sky-300">Mesaj</span>
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-emerald-300">Sesli Ara</span>
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-rose-300">Slot/Rulet</span>
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-amber-300">@Kimlik</span>
+              </div>
               <button
                 type="button"
                 data-testid="office-open-phone-btn"
                 onClick={() => onOpenOfficeModal('phone')}
-                className="min-w-[84px] rounded-full border border-[#334155] bg-[#7E96B0]/15 px-5 py-1 text-[9.5px] font-extrabold tracking-wide text-sky-100 hover:bg-[#7E96B0]/15 lg:min-w-[112px] lg:py-1.5 lg:text-[11px] whitespace-nowrap"
+                className="min-w-[88px] rounded-full bg-sky-400 px-4 py-1 text-[9.5px] font-black tracking-wide text-slate-950 hover:bg-sky-300 lg:min-w-[116px] lg:py-1.5 lg:text-[11px] whitespace-nowrap"
               >
-                AÇ
+                TELEFONU AÇ
               </button>
             </div>
           </div>

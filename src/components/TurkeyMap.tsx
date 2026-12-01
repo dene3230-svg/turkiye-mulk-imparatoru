@@ -2,14 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   Building2,
+  Compass,
+  Eye,
   Globe2,
+  List,
   Lock,
   MapPin,
   Minus,
   Plus,
   Radio,
   RotateCcw,
+  Search,
   Store,
+  TrendingUp,
   Unlock,
   X,
 } from 'lucide-react';
@@ -21,24 +26,23 @@ import type {
   ThemeMode,
 } from '../types/game';
 import { formatTL } from '../game/economy';
-import { getProvinceByPlate } from '../game/provinces81';
+import { TURKEY_PROVINCES, getProvinceByPlate } from '../game/provinces81';
 import {
   getProvinceUnlockRequirement,
   generateCityJobListings,
 } from '../game/careerEngine';
 import {
-  LAKE_VAN_POINTS,
-  MARMARA_SEA_POINTS,
   SVG_MAP_HEIGHT,
   SVG_MAP_WIDTH,
-  TUZ_GOLU_POINTS,
   getAllProvinceVectorShapes,
   getProvinceDistrictShapes,
   getProvinceVectorShape,
+  getTotalOfficialDistrictCount,
   getTurkeyOutlinePathD,
-  getWaterFeaturePathD,
   projectLatLngToSvg,
+  type DistrictArchetype,
   type DistrictVectorShape,
+  type InvestmentGrade,
 } from '../game/turkeyVectorGeo';
 import {
   applyRealtimeBusinessDelete,
@@ -89,6 +93,58 @@ interface TurkeyMapProps {
   isVisible?: boolean;
 }
 
+function getDistrictColors(
+  type: DistrictArchetype,
+  isSelected: boolean,
+  isHovered: boolean
+): { fill: string; stroke: string } {
+  if (isSelected) {
+    return { fill: '#3B574C', stroke: '#C8AE7D' };
+  }
+  switch (type) {
+    case 'merkez':
+    case 'metropol':
+      return {
+        fill: isHovered ? '#365049' : '#2A3F3A',
+        stroke: isHovered ? '#C8AE7D' : '#6A8E7A',
+      };
+    case 'turizm':
+      return {
+        fill: isHovered ? '#324B60' : '#253849',
+        stroke: isHovered ? '#C8AE7D' : '#738FA8',
+      };
+    case 'sanayi':
+      return {
+        fill: isHovered ? '#3D4554' : '#2E3543',
+        stroke: isHovered ? '#C8AE7D' : '#9E8D6C',
+      };
+    case 'ticaret':
+      return {
+        fill: isHovered ? '#324152' : '#263240',
+        stroke: isHovered ? '#C8AE7D' : '#64748B',
+      };
+    default:
+      return {
+        fill: isHovered ? '#2B394A' : '#1F2A37',
+        stroke: isHovered ? '#C8AE7D' : '#475569',
+      };
+  }
+}
+
+function getGradeBadgeClass(grade: InvestmentGrade): string {
+  switch (grade) {
+    case 'A+':
+    case 'A':
+      return 'border-[#7A9E7E]/55 bg-[#7A9E7E]/15 text-[#7A9E7E]';
+    case 'B+':
+      return 'border-[#C8AE7D]/55 bg-[#C8AE7D]/15 text-[#C8AE7D]';
+    case 'B':
+      return 'border-[#7E96B0]/55 bg-[#7E96B0]/15 text-[#7E96B0]';
+    default:
+      return 'border-[#334155] bg-[#181F29] text-slate-300';
+  }
+}
+
 export function TurkeyMap({
   activePlate,
   unlockedCityPlates,
@@ -114,11 +170,27 @@ export function TurkeyMap({
   onRemoteDelete,
 }: TurkeyMapProps) {
   const [viewMode, setViewMode] = useState<VectorMapViewMode>('turkey');
+  const [inspectPlate, setInspectPlate] = useState<number>(activePlate);
   const [zoomScale, setZoomScale] = useState<number>(1);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [hoveredPlate, setHoveredPlate] = useState<number | null>(null);
+  const [hoveredDistrict, setHoveredDistrict] = useState<DistrictVectorShape | null>(null);
   const [lockedInspectPlate, setLockedInspectPlate] = useState<number | null>(null);
   const [selectedDistrict, setSelectedDistrict] = useState<DistrictVectorShape | null>(null);
+  const [showDistrictList, setShowDistrictList] = useState<boolean>(false);
+  const [districtSearch, setDistrictSearch] = useState<string>('');
   const [roomStatus, setRoomStatus] = useState<RoomSyncStatus>('connecting');
+
+  const dragStateRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    originPanX: number;
+    originPanY: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, originPanX: 0, originPanY: 0 });
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const onWorldSyncUpdateRef = useRef(onWorldSyncUpdate);
   const onRemoteInsertRef = useRef(onRemoteInsert);
@@ -136,6 +208,15 @@ export function TurkeyMap({
   onRemoteDeleteRef.current = onRemoteDelete;
   localSyncRecordsRef.current = localSyncRecords;
   currentUserIdRef.current = currentUserId;
+
+  // Sync inspected city whenever player switches active province externally
+  useEffect(() => {
+    setInspectPlate(activePlate);
+    setSelectedDistrict(null);
+    setHoveredDistrict(null);
+    setPanOffset({ x: 0, y: 0 });
+    setZoomScale(1);
+  }, [activePlate]);
 
   // ============================================================================
   // CENTRALIZED MULTIPLAYER SYNC (SUPABASE public.businesses REALTIME + 10s POLL)
@@ -282,45 +363,86 @@ export function TurkeyMap({
     return () => window.clearTimeout(t);
   }, [localSyncSignature, syncRefreshNonce]);
 
-  // Reset selected district when switching provinces
-  useEffect(() => {
-    setSelectedDistrict(null);
-  }, [activePlate]);
-
   // ============================================================================
-  // VECTOR GEOMETRY (81 PROVINCES + REAL DISTRICTS)
+  // OFFICIAL VECTOR GEOMETRY (81 PROVINCES + 973 OFFICIAL DISTRICTS)
   // ============================================================================
   const provinceShapes = useMemo(() => getAllProvinceVectorShapes(), []);
   const turkeyOutlineD = useMemo(() => getTurkeyOutlinePathD(), []);
-  const marmaraPathD = useMemo(() => getWaterFeaturePathD(MARMARA_SEA_POINTS), []);
-  const lakeVanPathD = useMemo(() => getWaterFeaturePathD(LAKE_VAN_POINTS), []);
-  const tuzGoluPathD = useMemo(() => getWaterFeaturePathD(TUZ_GOLU_POINTS), []);
+  const totalNationwideDistricts = useMemo(() => getTotalOfficialDistrictCount(), []);
 
   const unlockedSet = useMemo(() => new Set(unlockedCityPlates), [unlockedCityPlates]);
-  const activeProvShape = useMemo(() => getProvinceVectorShape(activePlate), [activePlate]);
-  const activeProvInfo = useMemo(() => getProvinceByPlate(activePlate), [activePlate]);
-  const activeDistricts = useMemo(() => getProvinceDistrictShapes(activePlate), [activePlate]);
+  const inspectedProvShape = useMemo(() => getProvinceVectorShape(inspectPlate), [inspectPlate]);
+  const inspectedProvInfo = useMemo(() => getProvinceByPlate(inspectPlate), [inspectPlate]);
+  const inspectedDistricts = useMemo(() => getProvinceDistrictShapes(inspectPlate), [inspectPlate]);
+  const isInspectedProvinceUnlocked = unlockedSet.has(inspectPlate);
+
+  // Tight geographic bounds computed from all official districts of the inspected province
+  const cityBounds = useMemo(() => {
+    if (inspectedDistricts.length === 0) {
+      return inspectedProvShape.bounds;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const d of inspectedDistricts) {
+      if (d.bounds.minX < minX) minX = d.bounds.minX;
+      if (d.bounds.minY < minY) minY = d.bounds.minY;
+      if (d.bounds.maxX > maxX) maxX = d.bounds.maxX;
+      if (d.bounds.maxY > maxY) maxY = d.bounds.maxY;
+    }
+    return { minX, minY, maxX, maxY };
+  }, [inspectedDistricts, inspectedProvShape]);
 
   // Compute dynamic SVG viewBox for "Tüm Türkiye (81 İl)" vs "Sadece Seçili Şehir"
-  const svgViewBox = useMemo(() => {
+  const viewBoxMetrics = useMemo(() => {
     if (viewMode === 'city') {
-      const { minX, minY, maxX, maxY } = activeProvShape.bounds;
-      const bw = Math.max(40, maxX - minX);
-      const bh = Math.max(30, maxY - minY);
-      const padX = bw * 0.35;
-      const padY = bh * 0.35;
-      const rawW = (bw + padX * 2) / zoomScale;
-      const rawH = (bh + padY * 2) / zoomScale;
-      const cx = (minX + maxX) * 0.5;
-      const cy = (minY + maxY) * 0.5;
-      return `${(cx - rawW / 2).toFixed(1)} ${(cy - rawH / 2).toFixed(1)} ${rawW.toFixed(1)} ${rawH.toFixed(1)}`;
+      const bw = Math.max(12, cityBounds.maxX - cityBounds.minX);
+      const bh = Math.max(10, cityBounds.maxY - cityBounds.minY);
+      const padX = bw * 0.22;
+      const padY = bh * 0.22;
+      const baseW = bw + padX * 2;
+      const baseH = bh + padY * 2;
+      const rawW = baseW / zoomScale;
+      const rawH = baseH / zoomScale;
+      const cx = (cityBounds.minX + cityBounds.maxX) * 0.5 + panOffset.x;
+      const cy = (cityBounds.minY + cityBounds.maxY) * 0.5 + panOffset.y;
+      return {
+        x: cx - rawW / 2,
+        y: cy - rawH / 2,
+        w: rawW,
+        h: rawH,
+        baseSpan: Math.max(baseW, baseH),
+      };
     }
     const vw = SVG_MAP_WIDTH / zoomScale;
     const vh = SVG_MAP_HEIGHT / zoomScale;
-    const vx = (SVG_MAP_WIDTH - vw) * 0.5;
-    const vy = (SVG_MAP_HEIGHT - vh) * 0.5;
-    return `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`;
-  }, [viewMode, activeProvShape, zoomScale]);
+    const vx = (SVG_MAP_WIDTH - vw) * 0.5 + panOffset.x;
+    const vy = (SVG_MAP_HEIGHT - vh) * 0.5 + panOffset.y;
+    return {
+      x: vx,
+      y: vy,
+      w: vw,
+      h: vh,
+      baseSpan: SVG_MAP_WIDTH,
+    };
+  }, [viewMode, cityBounds, zoomScale, panOffset]);
+
+  const svgViewBox = `${viewBoxMetrics.x.toFixed(2)} ${viewBoxMetrics.y.toFixed(2)} ${viewBoxMetrics.w.toFixed(2)} ${viewBoxMetrics.h.toFixed(2)}`;
+
+  const filteredDistrictList = useMemo(() => {
+    const q = districtSearch.trim().toLocaleLowerCase('tr-TR');
+    const sorted = inspectedDistricts.slice().sort((a, b) => {
+      if (a.isCenter !== b.isCenter) return a.isCenter ? -1 : 1;
+      return b.investmentScore - a.investmentScore;
+    });
+    if (!q) return sorted;
+    return sorted.filter(
+      (d) =>
+        d.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        d.tierLabel.toLocaleLowerCase('tr-TR').includes(q)
+    );
+  }, [inspectedDistricts, districtSearch]);
 
   const ownBusinessCountByPlate = useMemo(() => {
     const map = new Map<number, number>();
@@ -342,20 +464,20 @@ export function TurkeyMap({
 
   const visibleOwnPins = useMemo(() => {
     if (viewMode === 'city') {
-      return ownBusinesses.filter((b) => b.cityPlate === activePlate);
+      return ownBusinesses.filter((b) => b.cityPlate === inspectPlate);
     }
     return ownBusinesses;
-  }, [ownBusinesses, viewMode, activePlate]);
+  }, [ownBusinesses, viewMode, inspectPlate]);
 
   const visibleCompetitorPins = useMemo(() => {
     const realRivals = competitorBusinesses.filter(
       (c) => isRealPlayerBusiness(c) && (!currentUserId || c.owner_id !== currentUserId)
     );
     if (viewMode === 'city') {
-      return realRivals.filter((c) => c.city_plate === activePlate);
+      return realRivals.filter((c) => c.city_plate === inspectPlate);
     }
     return realRivals;
-  }, [competitorBusinesses, currentUserId, viewMode, activePlate]);
+  }, [competitorBusinesses, currentUserId, viewMode, inspectPlate]);
 
   const lockedInspectReq = useMemo(() => {
     if (!lockedInspectPlate) return null;
@@ -364,36 +486,110 @@ export function TurkeyMap({
 
   const districtJobs = useMemo(() => {
     if (!selectedDistrict) return [];
-    return generateCityJobListings(activePlate, selectedDistrict.name).slice(0, 3);
-  }, [activePlate, selectedDistrict]);
+    return generateCityJobListings(inspectPlate, selectedDistrict.name).slice(0, 3);
+  }, [inspectPlate, selectedDistrict]);
+
+  const enterCityView = (plate: number, shouldActivateIfUnlocked = true) => {
+    const prov = getProvinceByPlate(plate);
+    if (shouldActivateIfUnlocked && unlockedSet.has(plate)) {
+      onSelectProvince?.(prov);
+    }
+    setInspectPlate(plate);
+    setSelectedDistrict(null);
+    setHoveredDistrict(null);
+    setDistrictSearch('');
+    setViewMode('city');
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  };
 
   const handleProvinceClick = (plate: number) => {
+    if (dragStateRef.current.moved) return;
     soundEngine.playClick();
     if (!unlockedSet.has(plate)) {
       setLockedInspectPlate(plate);
       return;
     }
     setLockedInspectPlate(null);
-    const prov = getProvinceByPlate(plate);
-    onSelectProvince?.(prov);
-    setViewMode('city');
-    setZoomScale(1);
+    enterCityView(plate, true);
   };
 
   const handleDistrictClick = (district: DistrictVectorShape) => {
+    if (dragStateRef.current.moved) return;
     soundEngine.playClick();
     setSelectedDistrict(district);
   };
 
   const handleInvestInDistrict = (district: DistrictVectorShape) => {
     soundEngine.playClick();
+    if (!isInspectedProvinceUnlocked) {
+      setLockedInspectPlate(inspectPlate);
+      return;
+    }
     setSelectedDistrict(null);
-    // Slight deterministic offset if multiple shops exist near district center
-    const jitter = ((ownBusinesses.length % 5) - 2) * 0.004;
+    const jitter = ((ownBusinesses.length % 5) - 2) * 0.003;
     onMapClick(district.lat + jitter, district.lng + jitter, district.name);
   };
 
-  const markerScale = viewMode === 'city' ? 0.34 / zoomScale : 1 / Math.sqrt(zoomScale);
+  // Interactive wheel zoom & click-drag pan inside SVG viewport
+  const handleWheelZoom = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    setZoomScale((prev) => {
+      const next = Math.max(1, Math.min(4.5, Number((prev + delta).toFixed(2))));
+      if (next === 1) {
+        setPanOffset({ x: 0, y: 0 });
+      }
+      return next;
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      originPanX: panOffset.x,
+      originPanY: panOffset.y,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const dxPx = e.clientX - drag.startX;
+    const dyPx = e.clientY - drag.startY;
+    if (Math.hypot(dxPx, dyPx) > 4) {
+      drag.moved = true;
+    }
+    if (!drag.moved || zoomScale <= 1.01) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const scaleX = viewBoxMetrics.w / rect.width;
+    const scaleY = viewBoxMetrics.h / rect.height;
+    const maxPanX = viewBoxMetrics.baseSpan * 0.42;
+    const maxPanY = viewBoxMetrics.baseSpan * 0.42;
+    const nextX = Math.max(-maxPanX, Math.min(maxPanX, drag.originPanX - dxPx * scaleX));
+    const nextY = Math.max(-maxPanY, Math.min(maxPanY, drag.originPanY - dyPx * scaleY));
+    setPanOffset({ x: nextX, y: nextY });
+  };
+
+  const handlePointerUp = () => {
+    dragStateRef.current.active = false;
+    window.setTimeout(() => {
+      dragStateRef.current.moved = false;
+    }, 0);
+  };
+
+  const markerScale =
+    viewMode === 'city'
+      ? Math.max(0.08, (viewBoxMetrics.w / 1000) * 0.95)
+      : 1 / Math.sqrt(zoomScale);
+
+  const cityStrokeBase = Math.max(0.06, viewBoxMetrics.w * 0.0024);
+  const cityLabelSize = Math.max(0.55, viewBoxMetrics.w * 0.0145);
 
   return (
     <div
@@ -416,7 +612,10 @@ export function TurkeyMap({
               soundEngine.playClick();
               setViewMode('turkey');
               setZoomScale(1);
+              setPanOffset({ x: 0, y: 0 });
               setSelectedDistrict(null);
+              setHoveredDistrict(null);
+              setShowDistrictList(false);
             }}
             className={`flex min-h-[30px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
               viewMode === 'turkey'
@@ -437,6 +636,7 @@ export function TurkeyMap({
               soundEngine.playClick();
               setViewMode('city');
               setZoomScale(1);
+              setPanOffset({ x: 0, y: 0 });
               setLockedInspectPlate(null);
             }}
             className={`flex min-h-[30px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
@@ -446,14 +646,176 @@ export function TurkeyMap({
             }`}
           >
             <MapPin className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>Sadece Seçili Şehir ({activeProvInfo.name})</span>
+            <span>
+              Sadece Seçili Şehir ({inspectedProvInfo.name} · {inspectedDistricts.length} İlçe)
+            </span>
           </button>
         </div>
       </div>
 
+      {/* CITY MODE TOP-LEFT TOOLBAR: 81-PROVINCE SELECTOR + DISTRICT DIRECTORY TOGGLE */}
+      {viewMode === 'city' && (
+        <div
+          data-testid="city-district-toolbar"
+          className="absolute left-3 top-24 z-[505] flex flex-wrap items-center gap-1.5 sm:top-14"
+        >
+          <div className="flex items-center gap-1.5 rounded-full border border-[#334155] bg-[#222B38]/95 px-2.5 py-1 text-xs text-slate-200">
+            <Compass className="h-3.5 w-3.5 text-[#C8AE7D]" strokeWidth={1.5} />
+            <select
+              aria-label="İl Seç (81 İl)"
+              data-testid="city-mode-province-select"
+              value={inspectPlate}
+              onChange={(e) => {
+                soundEngine.playClick();
+                enterCityView(Number(e.target.value), true);
+              }}
+              className="bg-transparent pr-1 text-xs font-semibold text-slate-100 outline-none cursor-pointer"
+            >
+              {TURKEY_PROVINCES.map((p) => (
+                <option key={p.plate} value={p.plate} className="bg-[#181F29] text-slate-100">
+                  {p.code} {p.name} ({p.districts.length} ilçe)
+                  {unlockedSet.has(p.plate) ? '' : ' 🔒'}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            data-testid="toggle-district-list-btn"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowDistrictList((v) => !v);
+            }}
+            className={`flex min-h-[30px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
+              showDistrictList
+                ? 'border-[#C8AE7D]/70 bg-[#C8AE7D]/15 text-[#C8AE7D]'
+                : 'border-[#334155] bg-[#222B38]/95 text-slate-200 hover:bg-[#2A3444]'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>İlçeler ({inspectedDistricts.length})</span>
+          </button>
+
+          {!isInspectedProvinceUnlocked && (
+            <button
+              type="button"
+              data-testid="city-mode-unlock-btn"
+              onClick={() => {
+                soundEngine.playClick();
+                setLockedInspectPlate(inspectPlate);
+              }}
+              className="flex min-h-[30px] items-center gap-1.5 rounded-full border border-[#C8AE7D]/60 bg-[#222B38]/95 px-3 text-[11px] font-semibold text-[#C8AE7D] hover:bg-[#2A3444]"
+            >
+              <Lock className="h-3 w-3" strokeWidth={1.5} />
+              <span>Keşif Modu · Lisans Aç</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* COLLAPSIBLE DISTRICT DIRECTORY DRAWER (IN "Sadece Seçili Şehir" MODE) */}
+      {viewMode === 'city' && showDistrictList && (
+        <aside
+          data-testid="district-directory-drawer"
+          className="absolute bottom-14 left-3 top-36 z-[515] flex w-[240px] flex-col rounded-[18px] border border-[#334155] bg-[#222B38]/95 p-3 text-slate-100 sm:top-24"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#C8AE7D]">
+                {inspectedProvInfo.code} {inspectedProvInfo.name}
+              </div>
+              <div className="text-xs font-bold text-slate-100">
+                Tüm İlçeler ({inspectedDistricts.length})
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="İlçe Listesini Kapat"
+              onClick={() => setShowDistrictList(false)}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-[#334155] bg-[#181F29] text-slate-300"
+            >
+              <X className="h-3 w-3" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <div className="relative mb-2">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              strokeWidth={1.5}
+            />
+            <input
+              type="text"
+              value={districtSearch}
+              onChange={(e) => setDistrictSearch(e.target.value)}
+              placeholder="İlçe ara..."
+              className="w-full rounded-[10px] border border-[#334155] bg-[#181F29] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-[#C8AE7D]"
+            />
+          </div>
+
+          <div className="panel-scroll flex-1 space-y-1 overflow-y-auto pr-0.5">
+            {filteredDistrictList.map((dist) => {
+              const isSel = selectedDistrict?.id === dist.id;
+              return (
+                <button
+                  key={dist.id}
+                  type="button"
+                  data-testid={`district-list-item-${dist.name}`}
+                  onClick={() => handleDistrictClick(dist)}
+                  onMouseEnter={() => setHoveredDistrict(dist)}
+                  onMouseLeave={() => setHoveredDistrict(null)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5 text-left transition-colors ${
+                    isSel
+                      ? 'border-[#C8AE7D]/70 bg-[#3B574C]/60 text-slate-50'
+                      : 'border-[#334155] bg-[#181F29] text-slate-200 hover:border-slate-500 hover:bg-[#1E2734]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-[11.5px] font-semibold">{dist.name}</div>
+                    <div className="truncate text-[9.5px] text-slate-400">
+                      {dist.tierLabel} · {dist.jobCount} ilan
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${getGradeBadgeClass(
+                      dist.investmentGrade
+                    )}`}
+                  >
+                    {dist.investmentGrade}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      )}
+
+      {/* HOVER FLOATING DISTRICT TOOLTIP PILL */}
+      {viewMode === 'city' &&
+        hoveredDistrict &&
+        hoveredDistrict.id !== selectedDistrict?.id && (
+          <div
+            data-testid="district-hover-pill"
+            className="pointer-events-none absolute bottom-12 left-1/2 z-[500] -translate-x-1/2 rounded-full border border-[#334155] bg-[#222B38]/95 px-3.5 py-1 text-xs text-slate-100 whitespace-nowrap"
+          >
+            <span className="font-bold text-slate-100">{hoveredDistrict.name}</span>
+            <span className="mx-1.5 text-[#334155]">·</span>
+            <span className="text-slate-300">{hoveredDistrict.tierLabel}</span>
+            <span className="mx-1.5 text-[#334155]">·</span>
+            <span className="font-mono-num font-semibold text-[#C8AE7D]">
+              {hoveredDistrict.investmentGrade} ({hoveredDistrict.investmentScore}/100)
+            </span>
+            <span className="mx-1.5 text-[#334155]">·</span>
+            <span className="font-mono-num text-[#7A9E7E]">{hoveredDistrict.jobCount} ilan</span>
+          </div>
+        )}
+
       {/* Main Responsive Vector SVG Viewport */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#151C25]">
-        {/* Subtle nautical/cartographic grid lines */}
+      <div
+        onWheel={handleWheelZoom}
+        className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#151C25]"
+      >
+        {/* Subtle cartographic grid lines */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-20"
@@ -465,17 +827,22 @@ export function TurkeyMap({
         />
 
         <svg
+          ref={svgRef}
           viewBox={svgViewBox}
           preserveAspectRatio="xMidYMid meet"
-          className="h-full w-full"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerLeave={handlePointerUp}
+          className={`h-full w-full ${zoomScale > 1.01 ? 'cursor-grab active:cursor-grabbing' : ''}`}
           role="img"
           aria-label={
             viewMode === 'turkey'
-              ? 'Türkiye 81 İl Vektörel Haritası'
-              : `${activeProvInfo.name} Gerçek İlçe Haritası`
+              ? 'Türkiye 81 İl Resmi Vektörel Haritası'
+              : `${inspectedProvInfo.name} Resmi İlçe Sınırları Haritası (${inspectedDistricts.length} İlçe)`
           }
         >
-          {/* MODE A: ALL TURKEY (81 PROVINCES) */}
+          {/* MODE A: ALL TURKEY (81 OFFICIAL PROVINCES) */}
           {viewMode === 'turkey' && (
             <g>
               {/* Soft Base Land Silhouette */}
@@ -483,10 +850,10 @@ export function TurkeyMap({
                 d={turkeyOutlineD}
                 fill="#1D2633"
                 stroke="#334155"
-                strokeWidth="2"
+                strokeWidth="1.4"
               />
 
-              {/* All 81 Province Polygons */}
+              {/* All 81 Official Province Polygons */}
               {provinceShapes.map((prov) => {
                 const isUnlocked = unlockedSet.has(prov.plate);
                 const isActive = prov.plate === activePlate;
@@ -508,6 +875,8 @@ export function TurkeyMap({
                   ? '#C8AE7D'
                   : isUnlocked
                   ? '#7A9E7E'
+                  : isHovered
+                  ? '#64748B'
                   : '#334155';
 
                 return (
@@ -523,15 +892,16 @@ export function TurkeyMap({
                       d={prov.pathD}
                       fill={fill}
                       stroke={stroke}
-                      strokeWidth={isActive ? 1.8 : isUnlocked ? 1.25 : 0.75}
+                      strokeWidth={isActive ? 1.5 / zoomScale : isUnlocked ? 1.0 / zoomScale : 0.6 / zoomScale}
+                      strokeLinejoin="round"
                     />
                     <title>
-                      {prov.code} {prov.name} ({isUnlocked ? 'Açık İl' : 'Kilitli İl'})
+                      {prov.code} {prov.name} · {prov.districtCount} İlçe (
+                      {isUnlocked ? 'Açık İl' : 'Kilitli İl'})
                       {ownCnt > 0 ? ` · ${ownCnt} Şuben` : ''}
                       {rivalCnt > 0 ? ` · ${rivalCnt} Rakip` : ''}
                     </title>
 
-                    {/* Unlocked Province Label vs Locked Small Lock Icon */}
                     {isUnlocked ? (
                       <g pointerEvents="none">
                         <text
@@ -539,110 +909,180 @@ export function TurkeyMap({
                           y={prov.labelY - 1}
                           textAnchor="middle"
                           fill="#F1F5F9"
-                          fontSize={isActive ? '8.5' : '7.5'}
+                          fontSize={(isActive ? 8.2 : 7.2) / Math.sqrt(zoomScale)}
                           fontWeight="700"
                         >
                           {prov.name}
                         </text>
                         <text
                           x={prov.labelX}
-                          y={prov.labelY + 7.5}
+                          y={prov.labelY + 7 / Math.sqrt(zoomScale)}
                           textAnchor="middle"
                           fill="#C8AE7D"
-                          fontSize="6"
+                          fontSize={5.8 / Math.sqrt(zoomScale)}
                           fontWeight="600"
                         >
-                          {prov.code}
+                          {prov.code} · {prov.districtCount} ilçe
                         </text>
                       </g>
                     ) : (
                       <g
-                        transform={`translate(${prov.labelX}, ${prov.labelY})`}
+                        transform={`translate(${prov.labelX}, ${prov.labelY}) scale(${1 / Math.sqrt(zoomScale)})`}
                         pointerEvents="none"
-                        opacity={isHovered ? 0.95 : 0.55}
+                        opacity={isHovered ? 0.98 : 0.55}
                       >
-                        {/* Minimal 1.5px outline lock glyph */}
-                        <rect
-                          x="-3.6"
-                          y="-1"
-                          width="7.2"
-                          height="5.4"
-                          rx="1.2"
-                          fill="#181F29"
-                          stroke="#64748B"
-                          strokeWidth="0.9"
-                        />
-                        <path
-                          d="M -2 -1 L -2 -3 A 2 2 0 0 1 2 -3 L 2 -1"
-                          fill="none"
-                          stroke="#64748B"
-                          strokeWidth="0.9"
-                        />
+                        {isHovered ? (
+                          <text
+                            y="2.5"
+                            textAnchor="middle"
+                            fill="#E2E8F0"
+                            fontSize="7"
+                            fontWeight="600"
+                          >
+                            {prov.name} ({prov.districtCount})
+                          </text>
+                        ) : (
+                          <>
+                            <rect
+                              x="-3.2"
+                              y="-0.8"
+                              width="6.4"
+                              height="4.8"
+                              rx="1.1"
+                              fill="#181F29"
+                              stroke="#64748B"
+                              strokeWidth="0.85"
+                            />
+                            <path
+                              d="M -1.8 -0.8 L -1.8 -2.6 A 1.8 1.8 0 0 1 1.8 -2.6 L 1.8 -0.8"
+                              fill="none"
+                              stroke="#64748B"
+                              strokeWidth="0.85"
+                            />
+                          </>
+                        )}
                       </g>
                     )}
                   </g>
                 );
               })}
-
-              {/* Marmara Sea, Lake Van & Tuz Gölü overlays */}
-              <path d={marmaraPathD} fill="#151C25" stroke="#2D3B4E" strokeWidth="0.8" pointerEvents="none" />
-              <path d={lakeVanPathD} fill="#16212E" stroke="#334155" strokeWidth="0.7" pointerEvents="none" />
-              <path d={tuzGoluPathD} fill="#1A2634" stroke="#334155" strokeWidth="0.7" pointerEvents="none" />
             </g>
           )}
 
-          {/* MODE B: ONLY SELECTED CITY (REAL DISTRICTS ZOOMED VIEW) */}
+          {/* MODE B: ONLY SELECTED CITY (OFFICIAL DETAILED DISTRICT BOUNDARIES) */}
           {viewMode === 'city' && (
             <g>
-              {/* Outer Province Border Highlight */}
+              {/* Subtle neighboring context backdrop */}
               <path
-                d={activeProvShape.pathD}
-                fill="#1D2633"
+                d={inspectedProvShape.pathD}
+                fill="#1A2330"
                 stroke="#C8AE7D"
-                strokeWidth={0.9 / zoomScale}
+                strokeWidth={cityStrokeBase * 1.9}
+                strokeLinejoin="round"
+                opacity="0.55"
               />
 
-              {/* Real District Polygons */}
-              {activeDistricts.map((dist) => {
+              {/* All Official District Polygons for Selected Province */}
+              {inspectedDistricts.map((dist) => {
                 const isSelected = selectedDistrict?.id === dist.id;
+                const isHovered = hoveredDistrict?.id === dist.id;
+                const { fill, stroke } = getDistrictColors(dist.districtType, isSelected, isHovered);
+
+                const distW = dist.bounds.maxX - dist.bounds.minX;
+                const distH = dist.bounds.maxY - dist.bounds.minY;
+                const minDim = Math.min(distW, distH);
+                // Show full label when district polygon can hold text cleanly (or selected/hovered)
+                const showLabel =
+                  isSelected ||
+                  isHovered ||
+                  (distW >= viewBoxMetrics.w * 0.055 && minDim >= viewBoxMetrics.h * 0.042);
+                const showSubLabel =
+                  isSelected ||
+                  (distW >= viewBoxMetrics.w * 0.095 && minDim >= viewBoxMetrics.h * 0.075);
+
+                const adaptiveFontSize = Math.min(
+                  cityLabelSize * (dist.isCenter ? 1.08 : 0.94),
+                  Math.max(cityLabelSize * 0.56, (distW / Math.max(5, dist.name.length)) * 1.45)
+                );
+
                 return (
                   <g
                     key={dist.id}
                     data-testid={`district-poly-${dist.name}`}
                     onClick={() => handleDistrictClick(dist)}
+                    onMouseEnter={() => setHoveredDistrict(dist)}
+                    onMouseLeave={() => setHoveredDistrict((prev) => (prev?.id === dist.id ? null : prev))}
                     className="cursor-pointer"
                   >
                     <path
                       d={dist.pathD}
-                      fill={isSelected ? '#3D574D' : '#243140'}
-                      stroke={isSelected ? '#C8AE7D' : '#475569'}
-                      strokeWidth={(isSelected ? 0.9 : 0.45) / zoomScale}
+                      fill={fill}
+                      stroke={stroke}
+                      strokeWidth={
+                        isSelected
+                          ? cityStrokeBase * 1.8
+                          : isHovered
+                            ? cityStrokeBase * 1.4
+                            : cityStrokeBase * 0.85
+                      }
+                      strokeLinejoin="round"
                     />
-                    <text
-                      x={dist.centerX}
-                      y={dist.centerY}
-                      textAnchor="middle"
-                      fill={isSelected ? '#F8FAFC' : '#CBD5E1'}
-                      fontSize={Math.max(2.6, 3.6 / zoomScale)}
-                      fontWeight="700"
-                      pointerEvents="none"
-                    >
-                      {dist.name}
-                    </text>
-                    <text
-                      x={dist.centerX}
-                      y={dist.centerY + Math.max(3.2, 4.4 / zoomScale)}
-                      textAnchor="middle"
-                      fill="#C8AE7D"
-                      fontSize={Math.max(1.8, 2.4 / zoomScale)}
-                      fontWeight="600"
-                      pointerEvents="none"
-                    >
-                      {dist.jobCount} ilan · Yatırım
-                    </text>
+                    <title>
+                      {dist.name} ({dist.tierLabel}) · Yatırım {dist.investmentGrade} (
+                      {dist.investmentScore}/100) · {dist.jobCount} İş İlanı
+                    </title>
+
+                    {showLabel ? (
+                      <g pointerEvents="none">
+                        <text
+                          x={dist.centerX}
+                          y={dist.centerY}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={isSelected || isHovered ? '#F8FAFC' : '#E2E8F0'}
+                          fontSize={adaptiveFontSize}
+                          fontWeight={dist.isCenter || isSelected ? '700' : '600'}
+                        >
+                          {dist.name}
+                        </text>
+                        {showSubLabel && (
+                          <text
+                            x={dist.centerX}
+                            y={dist.centerY + adaptiveFontSize * 1.18}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fill="#C8AE7D"
+                            fontSize={adaptiveFontSize * 0.7}
+                            fontWeight="600"
+                          >
+                            {dist.investmentGrade} · {dist.jobCount} ilan
+                          </text>
+                        )}
+                      </g>
+                    ) : (
+                      <circle
+                        cx={dist.centerX}
+                        cy={dist.centerY}
+                        r={Math.max(0.18, viewBoxMetrics.w * 0.004)}
+                        fill={dist.isCenter ? '#C8AE7D' : '#94A3B8'}
+                        opacity="0.7"
+                        pointerEvents="none"
+                      />
+                    )}
                   </g>
                 );
               })}
+
+              {/* Crisp Outer Province Perimeter */}
+              <path
+                d={inspectedProvShape.pathD}
+                fill="none"
+                stroke="#C8AE7D"
+                strokeWidth={cityStrokeBase * 1.35}
+                strokeLinejoin="round"
+                pointerEvents="none"
+                opacity="0.75"
+              />
             </g>
           )}
 
@@ -740,57 +1180,94 @@ export function TurkeyMap({
         </svg>
       </div>
 
-      {/* Bottom-Left Compact Legend + Unlocked Counter */}
+      {/* Bottom-Left Compact Legend + Nationwide Counter */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-[480] flex flex-wrap items-center gap-2">
-        <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-[#334155] bg-[#222B38]/95 px-3.5 py-1.5 text-[11px] text-slate-300">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#334155] bg-[#222B38]/95 px-3 py-1.5 text-[11px] text-slate-300">
           <span className="font-semibold text-[#C8AE7D]">
-            Açık İl: {unlockedCityPlates.length} / 81
+            İl: {unlockedCityPlates.length}/81
           </span>
           <span aria-hidden="true" className="text-[#334155]">·</span>
+          <span className="hidden text-slate-400 lg:inline">
+            {totalNationwideDistricts} İlçe
+          </span>
+          <span aria-hidden="true" className="hidden text-[#334155] lg:inline">·</span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#7A9E7E]" />
-            Şubelerin ({ownBusinesses.length})
+            <span className="inline-block h-2 w-2 rounded-full bg-[#7A9E7E]" />
+            {ownBusinesses.length}
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#B86B5E]" />
-            Rakipler ({competitorBusinesses.filter((c) => isRealPlayerBusiness(c)).length})
+            <span className="inline-block h-2 w-2 rounded-full bg-[#B86B5E]" />
+            {competitorBusinesses.filter((c) => isRealPlayerBusiness(c)).length}
           </span>
-          <span className="hidden items-center gap-1 text-[#7A9E7E] sm:inline-flex">
+          <span className="hidden items-center gap-1 text-[#7A9E7E] xl:inline-flex">
             <Radio className="h-3 w-3" strokeWidth={1.5} />
-            {roomStatus === 'live' ? 'Canlı Senkron' : 'Bağlanıyor'}
+            {roomStatus === 'live' ? 'Canlı' : '...'}
           </span>
         </div>
       </div>
 
-      {/* Left Vertical Zoom Controls */}
-      <div className="absolute left-3 top-1/2 z-[480] flex -translate-y-1/2 flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => setZoomScale((z) => Math.min(3.2, Number((z + 0.35).toFixed(2))))}
-          aria-label="Haritayı Yakınlaştır"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
-        >
-          <Plus className="h-4 w-4" strokeWidth={1.5} />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.35).toFixed(2))))}
-          aria-label="Haritayı Uzaklaştır"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
-        >
-          <Minus className="h-4 w-4" strokeWidth={1.5} />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoomScale(1)}
-          aria-label="Görünümü Sıfırla"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
-        >
-          <RotateCcw className="h-4 w-4" strokeWidth={1.5} />
-        </button>
-      </div>
+      {/* Bottom-Right District Archetype Legend in City Mode */}
+      {viewMode === 'city' && (
+        <div className="pointer-events-none absolute bottom-3 right-3 z-[480] hidden items-center gap-2.5 rounded-full border border-[#334155] bg-[#222B38]/95 px-3 py-1.5 text-[10.5px] text-slate-300 lg:flex">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-[#6A8E7A] bg-[#2A3F3A]" />
+            Merkez
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-[#738FA8] bg-[#253849]" />
+            Turizm
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-[#9E8D6C] bg-[#2E3543]" />
+            Sanayi & Ticaret
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm border border-[#475569] bg-[#1F2A37]" />
+            Gelişen
+          </span>
+        </div>
+      )}
 
-      {/* LOCKED PROVINCE UNLOCK REQUIREMENTS MODAL */}
+      {/* Left Vertical Zoom Controls (hidden while district directory drawer is open to avoid overlap) */}
+      {!showDistrictList && (
+        <div className="absolute left-3 top-1/2 z-[480] flex -translate-y-1/2 flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => setZoomScale((z) => Math.min(4.5, Number((z + 0.4).toFixed(2))))}
+            aria-label="Haritayı Yakınlaştır"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
+          >
+            <Plus className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setZoomScale((z) => {
+                const next = Math.max(1, Number((z - 0.4).toFixed(2)));
+                if (next === 1) setPanOffset({ x: 0, y: 0 });
+                return next;
+              })
+            }
+            aria-label="Haritayı Uzaklaştır"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
+          >
+            <Minus className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setZoomScale(1);
+              setPanOffset({ x: 0, y: 0 });
+            }}
+            aria-label="Görünümü Sıfırla"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#334155] bg-[#222B38] text-slate-200 hover:bg-[#2A3444]"
+          >
+            <RotateCcw className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+
+      {/* LOCKED PROVINCE UNLOCK REQUIREMENTS MODAL (WITH DISTRICT MAP INSPECTION OPTION) */}
       {lockedInspectReq && (
         <div
           role="dialog"
@@ -809,7 +1286,7 @@ export function TurkeyMap({
                     {String(lockedInspectReq.plate).padStart(2, '0')} {lockedInspectReq.cityName}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    {lockedInspectReq.region} · Kilitli Ticaret Bölgesi
+                    {lockedInspectReq.region} · {getProvinceDistrictShapes(lockedInspectReq.plate).length} Resmi İlçe
                   </p>
                 </div>
               </div>
@@ -850,79 +1327,148 @@ export function TurkeyMap({
               </div>
             </div>
 
-            <div className="mt-4 flex gap-2">
+            <div className="mt-3.5 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => setLockedInspectPlate(null)}
-                className="min-h-[40px] rounded-[12px] border border-[#334155] bg-[#181F29] px-4 text-xs font-semibold text-slate-300"
-              >
-                Kapat
-              </button>
-              <button
-                type="button"
-                data-testid="unlock-province-confirm-btn"
-                disabled={
-                  playerLevel < lockedInspectReq.requiredLevel ||
-                  playerCash < lockedInspectReq.licenseCost
-                }
+                data-testid="inspect-locked-province-districts-btn"
                 onClick={() => {
-                  onUnlockProvince?.(lockedInspectReq.plate);
+                  soundEngine.playClick();
+                  const targetPlate = lockedInspectReq.plate;
                   setLockedInspectPlate(null);
-                  setViewMode('city');
+                  enterCityView(targetPlate, false);
                 }}
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[#C8AE7D] px-4 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E] disabled:opacity-45"
+                className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-[12px] border border-[#7E96B0]/60 bg-[#181F29] px-4 text-xs font-semibold text-slate-100 hover:bg-[#2A3444]"
               >
-                <Unlock className="h-4 w-4" strokeWidth={1.75} />
-                <span>İl Lisansını Aç</span>
+                <Eye className="h-4 w-4 text-[#7E96B0]" strokeWidth={1.5} />
+                <span>İlçe Haritasını & Fırsatları İncele</span>
               </button>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLockedInspectPlate(null)}
+                  className="min-h-[40px] rounded-[12px] border border-[#334155] bg-[#181F29] px-4 text-xs font-semibold text-slate-300"
+                >
+                  Kapat
+                </button>
+                <button
+                  type="button"
+                  data-testid="unlock-province-confirm-btn"
+                  disabled={
+                    playerLevel < lockedInspectReq.requiredLevel ||
+                    playerCash < lockedInspectReq.licenseCost
+                  }
+                  onClick={() => {
+                    const targetPlate = lockedInspectReq.plate;
+                    onUnlockProvince?.(targetPlate);
+                    setLockedInspectPlate(null);
+                    enterCityView(targetPlate, true);
+                  }}
+                  className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[#C8AE7D] px-4 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E] disabled:opacity-45"
+                >
+                  <Unlock className="h-4 w-4" strokeWidth={1.75} />
+                  <span>İl Lisansını Aç</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* SELECTED DISTRICT OPPORTUNITIES PANEL (IN "Sadece Seçili Şehir" MODE) */}
+      {/* SELECTED DISTRICT OPPORTUNITIES & INVESTMENT PANEL */}
       {viewMode === 'city' && selectedDistrict && (
         <aside
           data-testid="district-opportunities-panel"
-          className="absolute right-3 top-14 z-[530] w-[min(360px,calc(100%-24px))] rounded-[20px] border border-[#334155] bg-[#222B38] p-4 text-slate-100"
+          className="panel-scroll absolute right-3 top-14 z-[530] max-h-[calc(100%-72px)] w-[min(370px,calc(100%-24px))] overflow-y-auto rounded-[20px] border border-[#334155] bg-[#222B38] p-4 text-slate-100"
         >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C8AE7D]">
-                {activeProvInfo.name} · İlçe Fırsatları
-              </p>
-              <h3 className="text-base font-bold text-slate-100">{selectedDistrict.name}</h3>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#C8AE7D]">
+                  {inspectedProvInfo.name} · {selectedDistrict.tierLabel}
+                </span>
+                <span
+                  data-testid="district-investment-grade"
+                  className={`rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${getGradeBadgeClass(
+                    selectedDistrict.investmentGrade
+                  )}`}
+                >
+                  Yatırım {selectedDistrict.investmentGrade} · {selectedDistrict.investmentScore}/100
+                </span>
+              </div>
+              <h3 className="mt-0.5 text-base font-bold text-slate-100">{selectedDistrict.name}</h3>
             </div>
             <button
               type="button"
               aria-label="İlçe Panelini Kapat"
               onClick={() => setSelectedDistrict(null)}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#334155] bg-[#181F29] text-slate-300"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#334155] bg-[#181F29] text-slate-300"
             >
               <X className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] p-2.5">
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            {selectedDistrict.summaryNote}
+          </p>
+
+          {/* 4 Investment Potential Metrics */}
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-xs">
+            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] px-2.5 py-2">
               <div className="text-[10px] text-slate-400">Yaya Trafiği</div>
               <div className="mt-0.5 font-mono-num font-bold text-[#7A9E7E]">
-                {selectedDistrict.footTraffic}x
+                {selectedDistrict.footTraffic.toFixed(2)}x
               </div>
             </div>
-            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] p-2.5">
+            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] px-2.5 py-2">
               <div className="text-[10px] text-slate-400">Ticari Talep</div>
               <div className="mt-0.5 font-mono-num font-bold text-[#C8AE7D]">
-                {selectedDistrict.businessDemand}x
+                {selectedDistrict.businessDemand.toFixed(2)}x
               </div>
+            </div>
+            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] px-2.5 py-2">
+              <div className="text-[10px] text-slate-400">Turizm Potansiyeli</div>
+              <div className="mt-0.5 font-mono-num font-bold text-[#7E96B0]">
+                {selectedDistrict.tourismPotential.toFixed(2)}x
+              </div>
+            </div>
+            <div className="rounded-[12px] border border-[#334155] bg-[#181F29] px-2.5 py-2">
+              <div className="text-[10px] text-slate-400">Arsa / Kira Endeksi</div>
+              <div className="mt-0.5 font-mono-num font-bold text-slate-200">
+                {selectedDistrict.landMultiplier.toFixed(2)}x
+              </div>
+            </div>
+          </div>
+
+          {/* Recommended Investment Sectors */}
+          <div className="mt-2.5">
+            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-300">
+              <TrendingUp className="h-3.5 w-3.5 text-[#7A9E7E]" strokeWidth={1.5} />
+              <span>Önerilen Yatırım Sektörleri</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {selectedDistrict.recommendedSectors.map((sector) => (
+                <span
+                  key={sector}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#334155] bg-[#181F29] px-2 py-0.5 text-[10.5px] font-medium text-slate-200"
+                >
+                  <Building2 className="h-3 w-3 text-[#C8AE7D]" strokeWidth={1.5} />
+                  {sector}
+                </span>
+              ))}
             </div>
           </div>
 
           {/* District Job Listings Preview */}
           <div className="mt-3 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
-              <Briefcase className="h-3.5 w-3.5 text-[#7E96B0]" strokeWidth={1.5} />
-              <span>Öne Çıkan İş İlanları</span>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-300">
+              <span className="flex items-center gap-1.5">
+                <Briefcase className="h-3.5 w-3.5 text-[#7E96B0]" strokeWidth={1.5} />
+                <span>İlçe İş İlanları ({selectedDistrict.jobCount} Aktif)</span>
+              </span>
+              <span className="font-mono-num text-[10px] text-slate-400">
+                Ort. {formatTL(selectedDistrict.avgDailyWage)}/gün
+              </span>
             </div>
             {districtJobs.map((job) => (
               <div
@@ -930,37 +1476,58 @@ export function TurkeyMap({
                 className="flex items-center justify-between rounded-[10px] border border-[#334155] bg-[#181F29] px-2.5 py-1.5 text-[11px]"
               >
                 <span className="truncate text-slate-200">{job.title}</span>
-                <span className="font-mono-num font-bold text-[#7A9E7E]">
+                <span className="shrink-0 font-mono-num font-bold text-[#7A9E7E]">
                   {formatTL(job.dailyWage)}/gün
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="mt-3.5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-testid="district-open-jobs-btn"
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenDistrictJobs?.(activePlate, selectedDistrict.name);
-              }}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-[12px] border border-[#7E96B0]/60 bg-[#181F29] px-3 text-xs font-semibold text-slate-100 hover:bg-[#2A3444]"
-            >
-              <Briefcase className="h-3.5 w-3.5 text-[#C8AE7D]" strokeWidth={1.5} />
-              <span>İş İlanları</span>
-            </button>
+          {isInspectedProvinceUnlocked ? (
+            <div className="mt-3.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="district-open-jobs-btn"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenDistrictJobs?.(inspectPlate, selectedDistrict.name);
+                }}
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-[12px] border border-[#7E96B0]/60 bg-[#181F29] px-3 text-xs font-semibold text-slate-100 hover:bg-[#2A3444]"
+              >
+                <Briefcase className="h-3.5 w-3.5 text-[#C8AE7D]" strokeWidth={1.5} />
+                <span>İş İlanları</span>
+              </button>
 
-            <button
-              type="button"
-              data-testid="district-invest-branch-btn"
-              onClick={() => handleInvestInDistrict(selectedDistrict)}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-[12px] bg-[#C8AE7D] px-3 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E]"
-            >
-              <Store className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Şube Kur</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                data-testid="district-invest-branch-btn"
+                onClick={() => handleInvestInDistrict(selectedDistrict)}
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-[12px] bg-[#C8AE7D] px-3 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E]"
+              >
+                <Store className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Şube Kur</span>
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3.5 space-y-2">
+              <div className="rounded-[10px] border border-[#334155] bg-[#181F29] px-3 py-2 text-[11px] text-slate-400">
+                Bu ilde şube açmak veya vardiya almak için önce{' '}
+                <strong className="text-slate-200">{inspectedProvInfo.name}</strong> ticaret lisansını açın.
+              </div>
+              <button
+                type="button"
+                data-testid="district-unlock-province-cta"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setLockedInspectPlate(inspectPlate);
+                }}
+                className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#C8AE7D] px-3 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E]"
+              >
+                <Unlock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{inspectedProvInfo.name} Lisansını İncele & Aç</span>
+              </button>
+            </div>
+          )}
         </aside>
       )}
     </div>

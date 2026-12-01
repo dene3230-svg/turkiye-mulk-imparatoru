@@ -20,9 +20,13 @@ import type {
 } from '../types/game';
 import {
   CAREER_RANKS,
+  calculateShiftPerformanceMultiplier,
   getCareerRankDef,
   getNextCareerRank,
+  getShiftActionsForCategory,
+  type DailyShiftStatus,
   type ShiftCompletionOutcome,
+  type ShiftMiniGameAction,
 } from '../game/careerEngine';
 import {
   createDefaultCharacterProfile,
@@ -37,13 +41,18 @@ import { CharacterAvatar2D } from './CharacterAvatar2D';
 interface ShiftScene2DProps {
   job: JobListing;
   career: CareerState;
+  dailyShiftStatus: DailyShiftStatus;
   playerCash: number;
   ownBusinessCount: number;
   characterName: string;
   character?: CharacterProfile;
   effectiveOutfit?: CharacterOutfitId;
   onCollectTip: (amount: number) => void;
-  onCompleteShift: (job: JobListing, uncollectedTips: number) => ShiftCompletionOutcome;
+  onCompleteShift: (
+    job: JobListing,
+    uncollectedTips: number,
+    performanceMultiplier?: number
+  ) => ShiftCompletionOutcome;
   onExitShift: () => void;
   onGoOpenFirstShop: () => void;
 }
@@ -51,10 +60,13 @@ interface ShiftScene2DProps {
 interface FloatingBubble {
   id: string;
   text: string;
-  tone: 'cash' | 'xp' | 'tip';
+  tone: 'cash' | 'xp' | 'tip' | 'error';
   x: number;
   y: number;
 }
+
+const TARGET_ORDERS_PER_SHIFT = 8;
+const CUSTOMER_PATIENCE_SEC = 6.5;
 
 function CutawayInteriorSvg({
   category,
@@ -63,6 +75,8 @@ function CutawayInteriorSvg({
   workplaceName,
   character,
   effectiveOutfit,
+  activeOrder,
+  patiencePct,
 }: {
   category: JobCategoryId;
   servingPulse: boolean;
@@ -70,6 +84,8 @@ function CutawayInteriorSvg({
   workplaceName: string;
   character: CharacterProfile;
   effectiveOutfit?: CharacterOutfitId;
+  activeOrder: ShiftMiniGameAction;
+  patiencePct: number;
 }) {
   const customerOffsetX = customerStep % 2 === 0 ? 0 : -14;
 
@@ -265,11 +281,27 @@ function CutawayInteriorSvg({
         <path d="M -14 -4 Q 0 -19 14 -3 Z" fill="#3B2F2F" />
         <circle cx="-4" cy="1" r="1.7" fill="#181F29" />
         <path d="M -18 22 Q 0 16 18 22 L 22 108 L -22 108 Z" fill="#7E96B0" stroke="#181F29" strokeWidth="2" />
-        {/* Order Speech Bubble */}
-        <g transform="translate(-52, -34)">
-          <rect x="0" y="0" width="44" height="24" rx="10" fill="#222B38" stroke="#C8AE7D" strokeWidth="1.4" />
-          <text x="22" y="15.5" textAnchor="middle" fill="#C8AE7D" fontSize="10" fontWeight="700">
-            {servingPulse ? '✓' : 'Sipariş'}
+        {/* Live Interactive Order Speech Bubble */}
+        <g transform="translate(-86, -42)">
+          <rect
+            x="0"
+            y="0"
+            width="104"
+            height="30"
+            rx="12"
+            fill="#222B38"
+            stroke={patiencePct < 30 ? '#F43F5E' : activeOrder.accentHex}
+            strokeWidth="1.6"
+          />
+          <text
+            x="52"
+            y="19"
+            textAnchor="middle"
+            fill="#F8FAFC"
+            fontSize="10"
+            fontWeight="700"
+          >
+            {servingPulse ? '✓ Harika!' : `${activeOrder.emoji} ${activeOrder.label}`}
           </text>
         </g>
       </g>
@@ -287,6 +319,7 @@ function CutawayInteriorSvg({
 export function ShiftScene2D({
   job,
   career,
+  dailyShiftStatus,
   playerCash,
   ownBusinessCount,
   characterName,
@@ -309,91 +342,179 @@ export function ShiftScene2D({
     () => getCharacterTraitModifiers({ character }).tipMultiplier,
     [character]
   );
+  const sectorActions = useMemo(
+    () => getShiftActionsForCategory(job.category),
+    [job.category]
+  );
 
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [orderIndex, setOrderIndex] = useState(0);
+  const [activeActionId, setActiveActionId] = useState<string>(sectorActions[0].id);
+  const [patienceSec, setPatienceSec] = useState(CUSTOMER_PATIENCE_SEC);
   const [customersServed, setCustomersServed] = useState(0);
+  const [mistakes, setMistakes] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
   const [tipJarAmount, setTipJarAmount] = useState(0);
   const [tipsCollectedInShift, setTipsCollectedInShift] = useState(0);
   const [servingPulse, setServingPulse] = useState(false);
+  const [errorFlash, setErrorFlash] = useState(false);
   const [bubbles, setBubbles] = useState<FloatingBubble[]>([]);
   const [outcome, setOutcome] = useState<ShiftCompletionOutcome | null>(null);
 
   const tipJarRef = useRef(0);
   tipJarRef.current = tipJarAmount;
+  const statsRef = useRef({ served: 0, mistakes: 0, maxCombo: 0 });
+  statsRef.current = { served: customersServed, mistakes, maxCombo };
   const completedRef = useRef(false);
   const onCompleteRef = useRef(onCompleteShift);
   onCompleteRef.current = onCompleteShift;
 
-  const shiftDuration = Math.max(12, job.shiftDurationSec);
-  const progressPct = Math.min(100, (elapsedSec / shiftDuration) * 100);
+  const shiftMaxDuration = Math.max(24, job.shiftDurationSec + 10);
+  const orderProgressPct = Math.min(100, (customersServed / TARGET_ORDERS_PER_SHIFT) * 100);
+  const timeProgressPct = Math.min(100, (elapsedSec / shiftMaxDuration) * 100);
+  const progressPct = Math.max(orderProgressPct, timeProgressPct);
+  const patiencePct = Math.max(0, Math.min(100, (patienceSec / CUSTOMER_PATIENCE_SEC) * 100));
+
+  const activeOrder = useMemo(
+    () => sectorActions.find((a) => a.id === activeActionId) ?? sectorActions[0],
+    [sectorActions, activeActionId]
+  );
 
   const currentRank = useMemo(() => getCareerRankDef(career.rankId), [career.rankId]);
   const nextRank = useMemo(() => getNextCareerRank(career.rankId), [career.rankId]);
 
-  const spawnBubble = useCallback((text: string, tone: FloatingBubble['tone'], x?: number, y?: number) => {
-    const id = `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const bx = x ?? 36 + Math.random() * 28;
-    const by = y ?? 28 + Math.random() * 22;
-    setBubbles((prev) => [...prev.slice(-7), { id, text, tone, x: bx, y: by }]);
-    window.setTimeout(() => {
-      setBubbles((prev) => prev.filter((b) => b.id !== id));
-    }, 1150);
-  }, []);
-
-  const serveOneCustomer = useCallback(
-    (isManualBoost = false) => {
-      if (completedRef.current) return;
-      setServingPulse(true);
-      window.setTimeout(() => setServingPulse(false), 240);
-
-      setCustomersServed((c) => c + 1);
-      const [minTip, maxTip] = job.tipRange;
-      const tipGain =
-        Math.round(
-          (minTip + Math.random() * Math.max(10, maxTip - minTip)) * (isManualBoost ? 1.2 : 1)
-        ) || minTip;
-      setTipJarAmount((prev) => prev + tipGain);
-
-      const sliceWage = Math.round(job.dailyWage / Math.max(8, Math.round(shiftDuration / 1.6)));
-      spawnBubble(`+₺${sliceWage}`, 'cash', 38 + Math.random() * 14, 34);
-      if (isManualBoost || Math.random() > 0.35) {
-        spawnBubble(`+${Math.max(4, Math.round(job.xpReward / 10))} XP`, 'xp', 52 + Math.random() * 14, 24);
-      }
-      if (isManualBoost) {
-        soundEngine.playClick();
-        setElapsedSec((prev) => Math.min(shiftDuration, prev + 0.7));
-      }
+  const spawnBubble = useCallback(
+    (text: string, tone: FloatingBubble['tone'], x?: number, y?: number) => {
+      const id = `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const bx = x ?? 36 + Math.random() * 28;
+      const by = y ?? 26 + Math.random() * 22;
+      setBubbles((prev) => [...prev.slice(-7), { id, text, tone, x: bx, y: by }]);
+      window.setTimeout(() => {
+        setBubbles((prev) => prev.filter((b) => b.id !== id));
+      }, 1150);
     },
-    [job.dailyWage, job.tipRange, job.xpReward, shiftDuration, spawnBubble]
+    []
   );
 
-  // Smooth shift progress timer (250ms ticks)
-  useEffect(() => {
-    if (outcome) return;
-    const timer = window.setInterval(() => {
-      setElapsedSec((prev) => Math.min(shiftDuration, prev + 0.25));
-    }, 250);
-    return () => window.clearInterval(timer);
-  }, [outcome, shiftDuration]);
+  const pickNextOrder = useCallback(
+    (prevId: string, nextIdx: number) => {
+      const candidates = sectorActions.filter((a) => a.id !== prevId);
+      const picked = candidates[(nextIdx + Math.floor(Math.random() * candidates.length)) % candidates.length] ?? sectorActions[0];
+      setActiveActionId(picked.id);
+      setPatienceSec(CUSTOMER_PATIENCE_SEC);
+      setOrderIndex(nextIdx);
+    },
+    [sectorActions]
+  );
 
-  // Complete shift cleanly outside state updater when timer finishes
-  useEffect(() => {
-    if (outcome || completedRef.current || elapsedSec < shiftDuration) return;
+  const finalizeShift = useCallback(() => {
+    if (completedRef.current) return;
     completedRef.current = true;
-    const res = onCompleteRef.current(job, tipJarRef.current);
+    const { served, mistakes: missCount, maxCombo: bestCombo } = statsRef.current;
+    const perfMult = calculateShiftPerformanceMultiplier(served, missCount, bestCombo);
+    const res = onCompleteRef.current(job, tipJarRef.current, perfMult);
     setTipJarAmount(0);
     setOutcome(res);
     soundEngine.playCashCollect();
-  }, [elapsedSec, job, outcome, shiftDuration]);
+  }, [job]);
 
-  // Automatic customer service cycle every 1.65 seconds
+  const handleActionClick = useCallback(
+    (action: ShiftMiniGameAction) => {
+      if (outcome || completedRef.current) return;
+
+      if (action.id === activeOrder.id) {
+        const nextCombo = combo + 1;
+        const nextMaxCombo = Math.max(maxCombo, nextCombo);
+        const nextServed = customersServed + 1;
+        const speedBonus = patiencePct >= 55 ? 1.25 : 1.0;
+        const comboScale = 1 + Math.min(0.6, (nextCombo - 1) * 0.12);
+
+        setServingPulse(true);
+        window.setTimeout(() => setServingPulse(false), 220);
+
+        setCustomersServed(nextServed);
+        setCombo(nextCombo);
+        setMaxCombo(nextMaxCombo);
+        statsRef.current = { served: nextServed, mistakes, maxCombo: nextMaxCombo };
+
+        const [minTip, maxTip] = job.tipRange;
+        const tipGain = Math.max(
+          minTip,
+          Math.round((minTip + Math.random() * Math.max(20, maxTip - minTip)) * speedBonus * comboScale)
+        );
+        setTipJarAmount((prev) => prev + tipGain);
+
+        soundEngine.playOrderSuccess(nextCombo);
+        spawnBubble(`+₺${tipGain} Bahşiş`, 'tip', 42 + Math.random() * 14, 34);
+        if (nextCombo >= 2) {
+          spawnBubble(`${nextCombo}x KOMBO!`, 'xp', 50 + Math.random() * 14, 22);
+        }
+
+        if (nextServed >= TARGET_ORDERS_PER_SHIFT) {
+          window.setTimeout(() => finalizeShift(), 260);
+        } else {
+          pickNextOrder(action.id, orderIndex + 1);
+        }
+      } else {
+        soundEngine.playOrderError();
+        setErrorFlash(true);
+        window.setTimeout(() => setErrorFlash(false), 280);
+        setCombo(0);
+        setMistakes((m) => {
+          const nextM = m + 1;
+          statsRef.current.mistakes = nextM;
+          return nextM;
+        });
+        setPatienceSec((p) => Math.max(0.8, p - 1.4));
+        spawnBubble('Yanlış Sipariş!', 'error', 46, 30);
+      }
+    },
+    [
+      activeOrder.id,
+      combo,
+      customersServed,
+      finalizeShift,
+      job.tipRange,
+      maxCombo,
+      mistakes,
+      orderIndex,
+      outcome,
+      patiencePct,
+      pickNextOrder,
+      spawnBubble,
+    ]
+  );
+
+  // Live 200ms timer for shift rush clock & customer patience bar
   useEffect(() => {
     if (outcome) return;
-    const serviceTimer = window.setInterval(() => {
-      serveOneCustomer(false);
-    }, 1650);
-    return () => window.clearInterval(serviceTimer);
-  }, [outcome, serveOneCustomer]);
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => Math.min(shiftMaxDuration, prev + 0.2));
+      setPatienceSec((prev) => Math.max(0, prev - 0.2));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [outcome, shiftMaxDuration]);
+
+  // Handle customer patience timeout -> customer leaves, combo resets, next order arrives
+  useEffect(() => {
+    if (outcome || completedRef.current || patienceSec > 0) return;
+    soundEngine.playOrderError();
+    setCombo(0);
+    setMistakes((m) => {
+      const nextM = m + 1;
+      statsRef.current.mistakes = nextM;
+      return nextM;
+    });
+    spawnBubble('Müşteri Bekleyemedi!', 'error', 48, 28);
+    pickNextOrder(activeActionId, orderIndex + 1);
+  }, [patienceSec, outcome, activeActionId, orderIndex, pickNextOrder, spawnBubble]);
+
+  // Finish shift if rush duration reaches end
+  useEffect(() => {
+    if (outcome || completedRef.current || elapsedSec < shiftMaxDuration) return;
+    finalizeShift();
+  }, [elapsedSec, outcome, shiftMaxDuration, finalizeShift]);
 
   const handleCollectTipJar = () => {
     if (tipJarAmount <= 0 || outcome) return;
@@ -403,21 +524,32 @@ export function ShiftScene2D({
     setTipsCollectedInShift((prev) => prev + credited);
     onCollectTip(rawCollected);
     soundEngine.playCashCollect();
-    spawnBubble(`+₺${credited.toLocaleString('tr-TR')} Bahşiş!`, 'tip', 48, 42);
+    spawnBubble(`+₺${credited.toLocaleString('tr-TR')} Kasaya!`, 'cash', 48, 42);
   };
 
   const handleStartAnotherShift = () => {
+    if (outcome && !outcome.dailyShiftStatus.canStartShift) return;
     soundEngine.playClick();
     completedRef.current = false;
+    statsRef.current = { served: 0, mistakes: 0, maxCombo: 0 };
     setOutcome(null);
     setElapsedSec(0);
     setCustomersServed(0);
+    setMistakes(0);
+    setCombo(0);
+    setMaxCombo(0);
     setTipJarAmount(0);
     setTipsCollectedInShift(0);
     setBubbles([]);
+    pickNextOrder('', 0);
   };
 
   const canOpenFirstShop = ownBusinessCount === 0 && playerCash >= FIRST_SHOP_ENTRY_COST;
+  const accuracyPct =
+    customersServed + mistakes > 0
+      ? Math.round((customersServed / (customersServed + mistakes)) * 100)
+      : 100;
+  const livePerfPreview = calculateShiftPerformanceMultiplier(customersServed, mistakes, maxCombo);
 
   return (
     <div
@@ -440,18 +572,25 @@ export function ShiftScene2D({
             <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           </button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-slate-100 lg:text-base">
                 {job.workplaceName} · {job.title}
               </h2>
               <span className="text-xs font-medium text-[#C8AE7D]">
                 {job.cityName} / {job.districtName}
               </span>
+              <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-sky-300">
+                Kalan Günlük Vardiya: {dailyShiftStatus.shiftsRemainingToday}/{dailyShiftStatus.dailyLimit}
+              </span>
             </div>
             <p className="text-xs text-slate-400">
-              Çalışan: {characterName} · Vardiya: {job.shiftHoursLabel} · Sabit Yevmiye:{' '}
-              <span className="font-mono-num font-semibold text-[#7A9E7E]">
+              Çalışan: {characterName} · Sabit Yevmiye:{' '}
+              <span className="font-mono-num font-semibold text-emerald-400">
                 {formatTL(job.dailyWage)}
+              </span>{' '}
+              · Anlık Performans:{' '}
+              <span className="font-mono-num font-bold text-amber-300">
+                x{livePerfPreview.toFixed(2)}
               </span>
             </p>
           </div>
@@ -467,22 +606,34 @@ export function ShiftScene2D({
               <span className="ml-1 font-mono-num text-slate-300">({trait.bonusBadge})</span>
             </div>
           ))}
-          <div className="rounded-[14px] border border-[#334155] bg-[#181F29] px-3 py-1.5">
-            <span className="text-slate-400">Hizmet Edilen: </span>
-            <span className="font-mono-num font-bold text-slate-100">{customersServed} Müşteri</span>
+          <div className="rounded-[14px] border border-amber-400/45 bg-amber-500/10 px-3 py-1.5">
+            <span className="text-slate-300">Kombo: </span>
+            <span data-testid="shift-combo-value" className="font-mono-num font-bold text-amber-300">
+              {combo}x
+            </span>
           </div>
-          <div className="rounded-[14px] border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 px-3 py-1.5">
-            <span className="text-slate-300">Kasa: </span>
-            <span className="font-mono-num font-bold text-[#7A9E7E]">{formatTL(playerCash)}</span>
+          <div className="rounded-[14px] border border-[#334155] bg-[#181F29] px-3 py-1.5">
+            <span className="text-slate-400">Hedef: </span>
+            <span data-testid="shift-orders-count" className="font-mono-num font-bold text-slate-100">
+              {customersServed}/{TARGET_ORDERS_PER_SHIFT}
+            </span>
+          </div>
+          <div className="rounded-[14px] border border-emerald-500/45 bg-emerald-500/15 px-3 py-1.5">
+            <span className="text-slate-200">Kasa: </span>
+            <span className="font-mono-num font-bold text-emerald-300">{formatTL(playerCash)}</span>
           </div>
         </div>
       </div>
 
       {/* Main 2-Column Interactive Cutaway + Control Cards */}
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
-        {/* Left: 2D Animated Cutaway Interior */}
+        {/* Left: 2D Animated Cutaway Interior + Interactive Order Console */}
         <div className="relative flex flex-col gap-3 overflow-hidden rounded-[20px] border border-[#334155] bg-[#222B38] p-3 lg:col-span-8">
-          <div className="relative w-full overflow-hidden rounded-[16px] border border-[#334155]/80 bg-[#181F29]">
+          <div
+            className={`relative w-full overflow-hidden rounded-[16px] border bg-[#181F29] transition-colors ${
+              errorFlash ? 'border-rose-500' : 'border-[#334155]/80'
+            }`}
+          >
             <CutawayInteriorSvg
               category={job.category}
               servingPulse={servingPulse}
@@ -490,9 +641,11 @@ export function ShiftScene2D({
               workplaceName={job.workplaceName}
               character={resolvedCharacter}
               effectiveOutfit={effectiveOutfit}
+              activeOrder={activeOrder}
+              patiencePct={patiencePct}
             />
 
-            {/* Floating +₺ and +XP Bubbles */}
+            {/* Floating +₺, Kombo and Warning Bubbles */}
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
               {bubbles.map((b) => (
                 <div
@@ -500,10 +653,12 @@ export function ShiftScene2D({
                   style={{ left: `${b.x}%`, top: `${b.y}%` }}
                   className={`animate-float-cash absolute rounded-full border px-2.5 py-0.5 font-mono-num text-xs font-bold whitespace-nowrap ${
                     b.tone === 'cash'
-                      ? 'border-[#7A9E7E]/60 bg-[#181F29]/90 text-[#7A9E7E]'
+                      ? 'border-emerald-400/70 bg-[#181F29]/95 text-emerald-300'
                       : b.tone === 'tip'
-                      ? 'border-[#C8AE7D]/70 bg-[#181F29]/95 text-[#C8AE7D]'
-                      : 'border-[#7E96B0]/60 bg-[#181F29]/90 text-[#9EC0DF]'
+                      ? 'border-amber-400/70 bg-[#181F29]/95 text-amber-300'
+                      : b.tone === 'error'
+                      ? 'border-rose-400/70 bg-[#181F29]/95 text-rose-300'
+                      : 'border-sky-400/70 bg-[#181F29]/95 text-sky-300'
                   }`}
                 >
                   {b.text}
@@ -512,52 +667,128 @@ export function ShiftScene2D({
             </div>
           </div>
 
-          {/* Interactive Service Action Strip */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[#334155] bg-[#181F29] px-3.5 py-2.5">
-            <div className="text-xs text-slate-300">
-              <span className="font-semibold text-slate-100">Aktif Vardiya:</span> Karakterin müşterilere
-              otomatik servis sunar; hızlı servis ederek vardiyayı hızlandırıp ekstra bahşiş kazanabilirsin.
+          {/* Interactive Customer Order Request + 4 Tactile Sector Action Buttons */}
+          <div
+            data-testid="shift-minigame-console"
+            className="flex flex-col gap-2.5 rounded-[16px] border border-[#334155] bg-[#181F29] p-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#222B38] text-lg">
+                  {activeOrder.emoji}
+                </span>
+                <div>
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                    AKTİF MÜŞTERİ İSTEĞİ
+                  </div>
+                  <div
+                    data-testid="shift-active-order-label"
+                    className="text-sm font-bold text-white"
+                  >
+                    {activeOrder.label}{' '}
+                    <span className="text-xs font-normal text-slate-400">
+                      ({activeOrder.shortHint})
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-400">Müşteri Sabrı:</span>
+                <span
+                  className={`font-mono-num font-bold ${
+                    patiencePct < 30
+                      ? 'text-rose-400'
+                      : patiencePct < 60
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                  }`}
+                >
+                  {patienceSec.toFixed(1)} sn
+                </span>
+              </div>
             </div>
-            <button
-              type="button"
-              data-testid="quick-serve-btn"
-              disabled={Boolean(outcome)}
-              onClick={() => serveOneCustomer(true)}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-[14px] bg-[#C8AE7D] px-4 py-2 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E] disabled:opacity-50 whitespace-nowrap"
-            >
-              <Zap className="h-4 w-4" strokeWidth={1.75} />
-              <span>Hızlı Servis Et</span>
-            </button>
+
+            {/* Live Patience Progress Bar */}
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#222B38]">
+              <div
+                data-testid="shift-patience-bar"
+                className={`h-full rounded-full transition-all duration-150 ${
+                  patiencePct < 30
+                    ? 'bg-rose-500'
+                    : patiencePct < 60
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+                style={{ width: `${patiencePct}%` }}
+              />
+            </div>
+
+            {/* 4 Interactive Tactile Action Buttons */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {sectorActions.map((act) => {
+                const isTarget = act.id === activeOrder.id;
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    data-testid={`shift-action-${act.id}`}
+                    data-is-target={isTarget ? 'true' : 'false'}
+                    disabled={Boolean(outcome)}
+                    onClick={() => handleActionClick(act)}
+                    className={`flex min-h-[54px] flex-col items-center justify-center rounded-[14px] border px-2.5 py-2 text-center transition-all active:scale-95 disabled:opacity-50 ${
+                      isTarget
+                        ? 'border-amber-400 bg-amber-400/15 text-white ring-1 ring-amber-400/50 hover:bg-amber-400/25'
+                        : 'border-[#334155] bg-[#222B38] text-slate-200 hover:border-slate-500 hover:bg-[#2A3444]'
+                    }`}
+                  >
+                    <span className="text-lg leading-none">{act.emoji}</span>
+                    <span className="mt-1 text-xs font-bold leading-tight">{act.label}</span>
+                    <span className="text-[9.5px] text-slate-400">{act.shortHint}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Right: Shift Progress, Clickable Tip Jar, Promotion Ladder */}
         <div className="flex flex-col gap-3 lg:col-span-4">
-          {/* 1. Shift Duration Progress Card */}
+          {/* 1. Shift Progress & Performance Card */}
           <section className="rounded-[20px] border border-[#334155] bg-[#222B38] p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
-                <Clock className="h-4 w-4 text-[#7E96B0]" strokeWidth={1.5} />
-                <span>Vardiya Süresi</span>
+                <Zap className="h-4 w-4 text-sky-400" strokeWidth={1.75} />
+                <span>Aktif Vardiya İlerlemesi</span>
               </div>
-              <span className="font-mono-num text-xs font-bold text-[#C8AE7D]">
+              <span className="font-mono-num text-xs font-bold text-emerald-400">
                 %{Math.round(progressPct)}
               </span>
             </div>
 
-            <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-[#181F29] border border-[#334155]">
+            <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full border border-[#334155] bg-[#181F29]">
               <div
                 data-testid="shift-progress-bar"
-                className="h-full rounded-full bg-[#7A9E7E] transition-all duration-200"
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-all duration-200"
                 style={{ width: `${progressPct.toFixed(1)}%` }}
               />
             </div>
 
-            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{job.shiftHoursLabel}</span>
-              <span className="font-mono-num">
-                {Math.max(0, Math.ceil(shiftDuration - elapsedSec))} sn kaldı
-              </span>
+            <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
+              <div className="rounded-xl border border-[#334155] bg-[#181F29] py-1.5">
+                <div className="text-[9.5px] text-slate-400">Doğruluk</div>
+                <div className="font-mono-num font-bold text-emerald-300">%{accuracyPct}</div>
+              </div>
+              <div className="rounded-xl border border-[#334155] bg-[#181F29] py-1.5">
+                <div className="text-[9.5px] text-slate-400">Maks Kombo</div>
+                <div className="font-mono-num font-bold text-amber-300">{maxCombo}x</div>
+              </div>
+              <div className="rounded-xl border border-[#334155] bg-[#181F29] py-1.5">
+                <div className="text-[9.5px] text-slate-400">Süre</div>
+                <div className="font-mono-num font-bold text-sky-300">
+                  {Math.max(0, Math.ceil(shiftMaxDuration - elapsedSec))}s
+                </div>
+              </div>
             </div>
           </section>
 
@@ -565,7 +796,7 @@ export function ShiftScene2D({
           <section className="rounded-[20px] border border-[#334155] bg-[#222B38] p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
-                <Coins className="h-4 w-4 text-[#C8AE7D]" strokeWidth={1.5} />
+                <Coins className="h-4 w-4 text-amber-400" strokeWidth={1.75} />
                 <span>Bahşiş Kavanozu</span>
               </div>
               <span className="text-[11px] text-slate-400">
@@ -580,21 +811,21 @@ export function ShiftScene2D({
               onClick={handleCollectTipJar}
               className={`mt-3 flex min-h-[56px] w-full items-center justify-between rounded-[16px] border px-4 py-2.5 text-left transition-colors ${
                 tipJarAmount > 0 && !outcome
-                  ? 'border-[#C8AE7D] bg-[#C8AE7D]/15 text-slate-100 hover:bg-[#C8AE7D]/25'
+                  ? 'border-amber-400 bg-amber-400/15 text-slate-100 hover:bg-amber-400/25'
                   : 'border-[#334155] bg-[#181F29] text-slate-400'
               }`}
             >
               <div>
                 <div className="text-xs font-bold">
-                  {tipJarAmount > 0 ? 'Bahşiş Topla' : 'Bahşiş Birikiyor...'}
+                  {tipJarAmount > 0 ? 'Bahşiş Topla' : 'Doğru Servis Yap...'}
                 </div>
                 <div className="text-[11px] text-slate-400">
                   {tipJarAmount > 0
                     ? 'Kavanoza tıkla, anında kasaya aktar'
-                    : 'Müşteriler memnun oldukça dolar'}
+                    : 'Hızlı doğru siparişler yüksek bahşiş bırakır'}
                 </div>
               </div>
-              <div className="font-mono-num text-base font-bold text-[#C8AE7D]">
+              <div className="font-mono-num text-base font-bold text-amber-300">
                 +{formatTL(tipJarAmount)}
               </div>
             </button>
@@ -607,7 +838,7 @@ export function ShiftScene2D({
                 <Award className="h-4 w-4 text-[#C8AE7D]" strokeWidth={1.5} />
                 <span>Terfi İlerlemesi</span>
               </div>
-              <span className="text-xs font-semibold text-[#7A9E7E]">{currentRank.title}</span>
+              <span className="text-xs font-semibold text-emerald-400">{currentRank.title}</span>
             </div>
 
             <div className="mt-3 space-y-2">
@@ -620,7 +851,7 @@ export function ShiftScene2D({
                       rank.id === currentRank.id
                         ? 'border-[#C8AE7D]/70 bg-[#C8AE7D]/12 text-slate-100'
                         : reached
-                        ? 'border-[#7A9E7E]/40 bg-[#181F29] text-slate-300'
+                        ? 'border-emerald-500/40 bg-[#181F29] text-slate-300'
                         : 'border-[#334155] bg-[#181F29]/60 text-slate-500'
                     }`}
                   >
@@ -642,7 +873,7 @@ export function ShiftScene2D({
                 kaldı (+{formatTL(nextRank.promotionBonusCash)} terfi primi).
               </p>
             ) : (
-              <p className="mt-2.5 text-[11px] text-[#7A9E7E]">
+              <p className="mt-2.5 text-[11px] text-emerald-400">
                 En yüksek çalışan kademesine ulaştın! Artık kendi dükkânını açma zamanı.
               </p>
             )}
@@ -660,43 +891,59 @@ export function ShiftScene2D({
         >
           <div className="w-full max-w-md rounded-[20px] border border-[#334155] bg-[#222B38] p-5 text-slate-100">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#7A9E7E]/60 bg-[#181F29] text-[#7A9E7E]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-400/60 bg-[#181F29] text-emerald-400">
                 <CheckCircle2 className="h-6 w-6" strokeWidth={1.5} />
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-100">Vardiya Tamamlandı!</h3>
                 <p className="text-xs text-slate-400">
-                  {job.workplaceName} · {customersServed} müşteriye hizmet edildi
+                  {job.workplaceName} · {customersServed} doğru servis · Doğruluk %{accuracyPct} ·
+                  Maks {maxCombo}x Kombo
                 </p>
               </div>
             </div>
 
             <div className="mt-4 space-y-2 rounded-[16px] border border-[#334155] bg-[#181F29] p-3.5 text-xs">
               <div className="flex items-center justify-between">
+                <span className="text-slate-400">Performans Çarpanı</span>
+                <span className="font-mono-num font-bold text-sky-300">
+                  x{outcome.performanceMultiplier.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-slate-400">Vardiya Maaşı</span>
-                <span className="font-mono-num font-bold text-[#7A9E7E]">
+                <span className="font-mono-num font-bold text-emerald-400">
                   +{formatTL(outcome.wagePaid)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">Toplam Bahşişler</span>
-                <span className="font-mono-num font-bold text-[#C8AE7D]">
+                <span className="font-mono-num font-bold text-amber-300">
                   +{formatTL(tipsCollectedInShift + outcome.tipsIncluded)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">Kazanılan Deneyim</span>
-                <span className="font-mono-num font-bold text-[#7E96B0]">
-                  +{outcome.xpEarned} XP
+                <span className="font-mono-num font-bold text-sky-300">+{outcome.xpEarned} XP</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-[#334155] pt-2">
+                <span className="text-slate-400">Bugünkü Kalan Vardiya</span>
+                <span
+                  data-testid="shift-complete-remaining"
+                  className={`font-mono-num font-bold ${
+                    outcome.dailyShiftStatus.canStartShift ? 'text-emerald-300' : 'text-rose-400'
+                  }`}
+                >
+                  {outcome.dailyShiftStatus.shiftsRemainingToday}/{outcome.dailyShiftStatus.dailyLimit}
                 </span>
               </div>
               {outcome.promotedTo && (
-                <div className="mt-2 flex items-center justify-between rounded-[12px] border border-[#C8AE7D]/50 bg-[#C8AE7D]/15 px-3 py-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[#C8AE7D]">
+                <div className="mt-2 flex items-center justify-between rounded-[12px] border border-amber-400/50 bg-amber-400/15 px-3 py-2">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-300">
                     <Sparkles className="h-4 w-4" strokeWidth={1.5} />
                     <span>Terfi: {outcome.promotedTo.title}!</span>
                   </div>
-                  <span className="font-mono-num font-bold text-[#7A9E7E]">
+                  <span className="font-mono-num font-bold text-emerald-300">
                     +{formatTL(outcome.promotionBonus)}
                   </span>
                 </div>
@@ -704,8 +951,8 @@ export function ShiftScene2D({
             </div>
 
             {canOpenFirstShop && (
-              <div className="mt-3 rounded-[14px] border border-[#7A9E7E]/50 bg-[#7A9E7E]/12 px-3.5 py-2.5 text-xs text-slate-200">
-                <div className="flex items-center gap-1.5 font-bold text-[#7A9E7E]">
+              <div className="mt-3 rounded-[14px] border border-emerald-500/50 bg-emerald-500/12 px-3.5 py-2.5 text-xs text-slate-200">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-300">
                   <TrendingUp className="h-4 w-4" strokeWidth={1.5} />
                   <span>İlk Dükkân Sermayesi Hazır!</span>
                 </div>
@@ -719,11 +966,20 @@ export function ShiftScene2D({
               <button
                 type="button"
                 data-testid="shift-again-btn"
+                disabled={!outcome.dailyShiftStatus.canStartShift}
                 onClick={handleStartAnotherShift}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#C8AE7D] px-4 text-xs font-bold text-[#181F29] hover:bg-[#D2BB8E]"
+                className={`flex min-h-[42px] w-full items-center justify-center gap-2 rounded-[14px] px-4 text-xs font-bold ${
+                  outcome.dailyShiftStatus.canStartShift
+                    ? 'bg-[#C8AE7D] text-[#181F29] hover:bg-[#D2BB8E]'
+                    : 'cursor-not-allowed border border-rose-500/40 bg-rose-500/15 text-rose-200'
+                }`}
               >
                 <Briefcase className="h-4 w-4" strokeWidth={1.75} />
-                <span>Yeni Vardiya Başlat</span>
+                <span>
+                  {outcome.dailyShiftStatus.canStartShift
+                    ? `Yeni Vardiya Başlat (${outcome.dailyShiftStatus.shiftsRemainingToday} hak kaldı)`
+                    : 'Günlük Vardiya Limiti Doldu (Yeni Gün Bekle)'}
+                </span>
               </button>
 
               {canOpenFirstShop && (
@@ -734,7 +990,7 @@ export function ShiftScene2D({
                     soundEngine.playClick();
                     onGoOpenFirstShop();
                   }}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#7A9E7E] px-4 text-xs font-bold text-[#181F29] hover:bg-[#89AE8D]"
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-[14px] bg-emerald-400 px-4 text-xs font-bold text-[#181F29] hover:bg-emerald-300"
                 >
                   <Store className="h-4 w-4" strokeWidth={1.75} />
                   <span>Haritada İlk Dükkânımı Kur</span>
@@ -759,3 +1015,4 @@ export function ShiftScene2D({
     </div>
   );
 }
+

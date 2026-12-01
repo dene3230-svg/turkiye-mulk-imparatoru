@@ -4,16 +4,22 @@ import { FIRST_SHOP_ENTRY_COST, STARTING_CASH, getBlueprintById } from './catalo
 import { createInitialEmpireState, purchaseBusiness } from './economy.ts';
 import {
   CAREER_RANKS,
+  DAILY_SHIFT_LIMIT,
   JOB_CATEGORIES,
+  calculateShiftPerformanceMultiplier,
   canApplyForJob,
+  canStartShiftToday,
   collectShiftTip,
   completeCareerShift,
+  computeEmployeeOverviewSummary,
   createInitialCareerState,
   generateCityJobListings,
   getCareerRankDef,
   getCareerStatusBadgeLabel,
+  getDailyShiftStatus,
   getEffectiveEstablishmentCost,
   getProvinceUnlockRequirement,
+  getShiftActionsForCategory,
   getUnlockedCityPlates,
   isProvinceUnlocked,
   unlockProvinceLicense,
@@ -22,8 +28,10 @@ import {
   SVG_MAP_HEIGHT,
   SVG_MAP_WIDTH,
   getAllProvinceVectorShapes,
+  getDistrictProfile,
   getProvinceDistrictShapes,
   getProvinceVectorShape,
+  getTotalOfficialDistrictCount,
   getTurkeyOutlinePathD,
   projectLatLngToSvg,
   svgPointToLatLng,
@@ -218,3 +226,173 @@ test('v1.8.0 Guest mode and seamless Guest -> Permanent Account upgrade preserve
   assert.equal(upgraded.user.username, 'ege_patron');
   assert.equal(getCareerRankDef(createInitialCareerState().rankId).id, 'barista_kasiyer');
 });
+
+test('v1.8.0 Employee Genel Bakış summary computes ₺2.500 capital, ₺20.000 goal remaining, live shift clock, and career progress', () => {
+  const baseState = createInitialEmpireState(1_700_000_000_000, 32);
+  // Default clock is 09:00 (540 min), within Barista 08:00 - 16:00 shift window
+  const initial = computeEmployeeOverviewSummary(baseState);
+  assert.equal(initial.currentCash, 2_500);
+  assert.equal(initial.firstShopTarget, 20_000);
+  assert.equal(initial.firstShopRemaining, 17_500);
+  assert.equal(initial.firstShopProgressPct, 13);
+  assert.equal(initial.canOpenFirstShop, false);
+  assert.equal(initial.currentRank.id, 'barista_kasiyer');
+  assert.equal(initial.nextRank?.id, 'vardiya_amiri');
+  assert.equal(initial.shiftsToNextRank, 3);
+  assert.equal(initial.rankProgressPct, 0);
+  assert.equal(initial.currentClockLabel, '09:00');
+  assert.equal(initial.isWithinShiftWindow, true);
+  assert.ok(initial.shiftWindowProgressPct > 0 && initial.shiftWindowProgressPct < 100);
+  assert.ok(initial.estimatedShiftsToGoal >= 1);
+
+  // After completing 1 shift + tips and reaching >= ₺20.000
+  const afterShift = completeCareerShift(baseState, initial.recommendedJob, 450, 1_700_000_050_000);
+  const midSummary = computeEmployeeOverviewSummary(afterShift.state);
+  assert.equal(midSummary.shiftsCompleted, 1);
+  assert.equal(midSummary.totalTipsEarned, 450);
+  assert.ok(midSummary.rankProgressPct > 0);
+  assert.ok(midSummary.firstShopRemaining < 17_500);
+
+  const readyState = { ...afterShift.state, cash: 22_000 };
+  const readySummary = computeEmployeeOverviewSummary(readyState);
+  assert.equal(readySummary.firstShopRemaining, 0);
+  assert.equal(readySummary.firstShopProgressPct, 100);
+  assert.equal(readySummary.canOpenFirstShop, true);
+  assert.equal(readySummary.estimatedShiftsToGoal, 0);
+});
+
+test('v1.8.0 Official 81-province & 973-district vector atlas includes complete Isparta (13), Istanbul (39), Ankara (25), Izmir (30), Hakkari (5) boundaries and realistic per-district job/investment potential', () => {
+  assert.equal(getTotalOfficialDistrictCount(), 973);
+
+  let countedDistricts = 0;
+  for (let plate = 1; plate <= 81; plate += 1) {
+    const prov = getProvinceByPlate(plate);
+    const districts = getProvinceDistrictShapes(plate);
+    assert.ok(districts.length >= 3, `${prov.name} (${plate}) must have >= 3 official districts`);
+    assert.equal(districts.length, prov.districts.length);
+    countedDistricts += districts.length;
+
+    for (const d of districts) {
+      assert.ok(d.pathD.startsWith('M') && d.pathD.endsWith('Z'), `${d.name} pathD must be valid`);
+      assert.ok(d.polygon.length >= 3, `${d.name} polygon must have >= 3 points`);
+      assert.ok(d.investmentScore >= 38 && d.investmentScore <= 99);
+      assert.ok(['A+', 'A', 'B+', 'B', 'C+'].includes(d.investmentGrade));
+      assert.ok(d.jobCount >= 3 && d.jobCount <= 12);
+      assert.ok(d.avgDailyWage >= 2000);
+      assert.ok(d.recommendedSectors.length >= 2);
+      assert.ok(d.summaryNote.length > 10);
+    }
+  }
+  assert.equal(countedDistricts, 973);
+
+  // Verify Isparta (32) has all 13 official districts with distinct economic archetypes
+  const ispartaDistricts = getProvinceDistrictShapes(32);
+  assert.equal(ispartaDistricts.length, 13);
+  const ispartaNames = new Set(ispartaDistricts.map((d) => d.name));
+  for (const expected of [
+    'Merkez',
+    'Aksu',
+    'Atabey',
+    'Eğirdir',
+    'Gelendost',
+    'Gönen',
+    'Keçiborlu',
+    'Senirkent',
+    'Sütçüler',
+    'Şarkikaraağaç',
+    'Uluborlu',
+    'Yalvaç',
+    'Yenişarbademli',
+  ]) {
+    assert.ok(ispartaNames.has(expected), `Isparta must include official district ${expected}`);
+  }
+
+  const ispartaMerkez = getDistrictProfile(32, 'Merkez')!;
+  const ispartaEgirdir = getDistrictProfile(32, 'Eğirdir')!;
+  const ispartaSutculer = getDistrictProfile(32, 'Sütçüler')!;
+  assert.equal(ispartaMerkez.districtType, 'merkez');
+  assert.equal(ispartaEgirdir.districtType, 'turizm');
+  assert.ok(ispartaEgirdir.tourismPotential > ispartaSutculer.tourismPotential);
+  assert.ok(ispartaMerkez.investmentScore > ispartaSutculer.investmentScore);
+
+  // Verify major metropolitan & eastern provinces exact official counts
+  assert.equal(getProvinceDistrictShapes(34).length, 39); // İstanbul
+  assert.equal(getProvinceDistrictShapes(6).length, 25);  // Ankara
+  assert.equal(getProvinceDistrictShapes(35).length, 30); // İzmir
+  assert.equal(getProvinceDistrictShapes(7).length, 19);  // Antalya
+  assert.equal(getProvinceDistrictShapes(42).length, 31); // Konya
+  assert.equal(getProvinceDistrictShapes(30).length, 5);  // Hakkari (incl. Derecik)
+  assert.ok(getProvinceDistrictShapes(30).some((d) => d.name === 'Derecik'));
+
+  // Verify district-calibrated job listings reflect district economic differences
+  const merkezJobs = generateCityJobListings(32, 'Merkez');
+  const sutculerJobs = generateCityJobListings(32, 'Sütçüler');
+  const egirdirJobs = generateCityJobListings(32, 'Eğirdir');
+  assert.ok(merkezJobs[0].dailyWage > sutculerJobs[0].dailyWage);
+  assert.ok(egirdirJobs[0].tipRange[1] >= sutculerJobs[0].tipRange[1]);
+
+  // Verify resolvePinLocation maps Eğirdir coordinates directly to Eğirdir
+  const egirdirPin = resolvePinLocation(ispartaEgirdir.lat, ispartaEgirdir.lng, 32);
+  assert.equal(egirdirPin.cityPlate, 32);
+  assert.equal(egirdirPin.districtName, 'Eğirdir');
+});
+
+test('v1.8.0 Interactive shift system enforces 4-shift daily limit, resets next day, scores performance, and logs to accountLedger', () => {
+  assert.equal(DAILY_SHIFT_LIMIT, 4);
+
+  // Every job category exposes 4 distinct interactive actions
+  for (const cat of ['kafe_restoran', 'magaza', 'ofis', 'otel_turizm'] as const) {
+    const actions = getShiftActionsForCategory(cat);
+    assert.equal(actions.length, 4);
+    assert.equal(new Set(actions.map((a) => a.id)).size, 4);
+  }
+
+  // Performance multiplier scales with accuracy & combo and stays clamped within [0.70, 1.45]
+  const perfectPerf = calculateShiftPerformanceMultiplier(8, 0, 8);
+  const weakPerf = calculateShiftPerformanceMultiplier(2, 6, 1);
+  assert.ok(perfectPerf >= 1.25 && perfectPerf <= 1.45, `Perfect perf ${perfectPerf} out of expected high band`);
+  assert.ok(weakPerf >= 0.7 && weakPerf < 1.0, `Weak perf ${weakPerf} should penalize below 1.0`);
+
+  let state = createInitialEmpireState(1_700_000_000_000, 32);
+  const job = generateCityJobListings(32, 'Merkez')[0];
+  assert.equal(getDailyShiftStatus(state).shiftsRemainingToday, 4);
+  assert.equal(canStartShiftToday(state), true);
+
+  // Complete 4 shifts on Day 1
+  for (let i = 0; i < 4; i += 1) {
+    const res = completeCareerShift(state, job, 200, 1_700_000_010_000 + i * 5000, perfectPerf);
+    assert.equal(res.limitReached, undefined);
+    assert.equal(res.dailyShiftStatus.shiftsUsedToday, i + 1);
+    assert.equal(res.dailyShiftStatus.shiftsRemainingToday, 3 - i);
+    state = res.state;
+  }
+
+  assert.equal(canStartShiftToday(state), false);
+  assert.equal(getDailyShiftStatus(state).shiftsRemainingToday, 0);
+
+  // Ledger must include wage + tip entries
+  assert.ok(state.accountLedger?.some((tx) => tx.category === 'vardiya'));
+  assert.ok(state.accountLedger?.some((tx) => tx.category === 'bahsis'));
+
+  // 5th shift on the same day must be blocked cleanly without changing cash
+  const cashBeforeBlocked = state.cash;
+  const blocked = completeCareerShift(state, job, 300, 1_700_000_050_000, 1.2);
+  assert.equal(blocked.limitReached, true);
+  assert.equal(blocked.wagePaid, 0);
+  assert.equal(blocked.state.cash, cashBeforeBlocked);
+
+  // Advance gameMinutes by 1 full day (+1440 min) -> daily limit resets to 4!
+  const nextDayState = { ...state, gameMinutes: state.gameMinutes + 1440 };
+  const nextDayStatus = getDailyShiftStatus(nextDayState);
+  assert.equal(nextDayStatus.shiftsUsedToday, 0);
+  assert.equal(nextDayStatus.shiftsRemainingToday, 4);
+  assert.equal(nextDayStatus.canStartShift, true);
+
+  const day2Shift = completeCareerShift(nextDayState, job, 150, 1_700_000_090_000, 1.1);
+  assert.equal(day2Shift.limitReached, undefined);
+  assert.equal(day2Shift.dailyShiftStatus.shiftsUsedToday, 1);
+  assert.equal(day2Shift.dailyShiftStatus.shiftsRemainingToday, 3);
+});
+
+
+

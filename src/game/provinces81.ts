@@ -1,4 +1,13 @@
 import type { GeographicRegion, PinLocationInfo, ProvinceInfo } from '../types/game';
+import turkeyDistrictsRaw from '../data/turkeyDistrictsGeo.json';
+
+interface RawDistrictCoord {
+  n: string;
+  lat: number;
+  lng: number;
+}
+
+const OFFICIAL_DISTRICTS_BY_PLATE = turkeyDistrictsRaw as Record<string, RawDistrictCoord[]>;
 
 export const TURKEY_CENTER: [number, number] = [39.15, 35.25];
 export const TURKEY_BOUNDS: [[number, number], [number, number]] = [
@@ -114,20 +123,25 @@ const RAW_PROVINCES: RawProvince[] = [
 ];
 
 export const TURKEY_PROVINCES: ProvinceInfo[] = RAW_PROVINCES.map(
-  ([plate, name, region, lat, lng, landMultiplier, footTraffic, tourism, business, districts]) => ({
-    plate,
-    code: String(plate).padStart(2, '0'),
-    name,
-    region,
-    lat,
-    lng,
-    zoom: plate === 34 || plate === 6 || plate === 35 ? 13 : 13,
-    districts,
-    landMultiplier,
-    footTraffic,
-    tourism,
-    business,
-  })
+  ([plate, name, region, lat, lng, landMultiplier, footTraffic, tourism, business, fallbackDistricts]) => {
+    const official = OFFICIAL_DISTRICTS_BY_PLATE[String(plate)];
+    const districts =
+      official && official.length > 0 ? official.map((d) => d.n) : fallbackDistricts;
+    return {
+      plate,
+      code: String(plate).padStart(2, '0'),
+      name,
+      region,
+      lat,
+      lng,
+      zoom: plate === 34 || plate === 6 || plate === 35 ? 13 : 13,
+      districts,
+      landMultiplier,
+      footTraffic,
+      tourism,
+      business,
+    };
+  }
 );
 
 export const DEFAULT_PROVINCE_PLATE = 34; // 34 İstanbul
@@ -188,11 +202,20 @@ export function resolvePinLocation(
   }
 
   const bestDistKm = bestDistMeters / 1000;
-  const hash = Math.abs(Math.round(lat * 1000) * 31 + Math.round(lng * 1000) * 17);
-  const districtName =
-    bestDistKm < 45
-      ? nearest.districts[hash % nearest.districts.length]
-      : `${nearest.name} Çevresi`;
+  const officialList = OFFICIAL_DISTRICTS_BY_PLATE[String(nearest.plate)] ?? [];
+  let districtName = nearest.districts[0] ?? 'Merkez';
+  if (officialList.length > 0) {
+    let bestDistrictDist = Infinity;
+    for (const d of officialList) {
+      const dd = haversineMeters(lat, lng, d.lat, d.lng);
+      if (dd < bestDistrictDist) {
+        bestDistrictDist = dd;
+        districtName = d.n;
+      }
+    }
+  } else if (bestDistKm >= 45) {
+    districtName = `${nearest.name} Çevresi`;
+  }
 
   const proximityFactor = bestDistKm < 18 ? 1 : bestDistKm < 60 ? 0.93 : 0.85;
 
