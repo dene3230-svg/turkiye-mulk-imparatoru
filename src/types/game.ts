@@ -570,10 +570,31 @@ export interface OfficeEquipmentDef {
   brandBonusPerLevel: number;
 }
 
+export type PersonalAssetCategoryId =
+  | 'vehicles'
+  | 'marine'
+  | 'aviation'
+  | 'property'
+  | 'accessories';
+
+export type PersonalAssetSegment =
+  | 'Giriş Lüks'
+  | 'Üst Segment'
+  | 'Süper Lüks'
+  | 'Ultra VIP'
+  | 'Amiral Gemisi';
+
 export interface PersonalAssetDef {
   id: string;
   name: string;
   category: string;
+  categoryId: PersonalAssetCategoryId;
+  brand: string;
+  model: string;
+  segment: PersonalAssetSegment;
+  illustrationKey: string;
+  accentColor: string;
+  specs: string[];
   description: string;
   cost: number;
   prestigeBonus: number;

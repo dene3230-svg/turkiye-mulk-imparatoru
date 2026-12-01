@@ -16,17 +16,25 @@ import {
   ShieldCheck,
   Award,
   Briefcase,
+  Car,
+  Anchor,
+  Plane,
+  Home,
+  Watch,
 } from 'lucide-react';
 import type {
   ChatMessage,
   EmpireState,
   OfficeTierId,
+  PersonalAssetCategoryId,
+  PersonalAssetSegment,
   RemoteBusinessRecord,
 } from '../types/game';
 import {
   OFFICE_TIERS,
   OFFICE_UPGRADES,
   PERSONAL_ASSETS,
+  PERSONAL_ASSET_CATEGORIES,
   calculateBranchServiceQuality,
   calculateOfficeBenefits,
   calculatePersonalAssetsValuation,
@@ -34,6 +42,8 @@ import {
 import { formatGameClock, formatTL } from '../game/economy';
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
 import { InteractiveSmartphone2D } from './InteractiveSmartphone2D';
+import { OfficeInteriorPreview } from './OfficeInteriorPreview';
+import { PersonalAssetIllustration2D } from './PersonalAssetIllustration2D';
 
 export type OfficeModalTabId = 'design' | 'phone' | 'assets';
 
@@ -64,67 +74,21 @@ const EXEC_ROLE_LABEL: Record<string, string> = {
   ceo: 'Holding CEO Dahil Tümü',
 };
 
-function OfficeArchitecturePreview({ tierId }: { tierId: OfficeTierId }) {
-  if (tierId === 'holding_tower') {
-    return (
-      <svg viewBox="0 0 120 72" className="h-16 w-28 shrink-0" aria-hidden="true">
-        <defs>
-          <linearGradient id="towerGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#a78bfa" />
-            <stop offset="100%" stopColor="#4c1d95" />
-          </linearGradient>
-        </defs>
-        <rect x="6" y="64" width="108" height="4" rx="2" fill="#334155" />
-        <rect x="38" y="10" width="44" height="54" rx="3" fill="url(#towerGrad)" stroke="#c4b5fd" strokeWidth="1.2" />
-        <rect x="52" y="4" width="16" height="6" rx="2" fill="#fbbf24" />
-        <text x="60" y="9" textAnchor="middle" fontSize="5" fontWeight="900" fill="#0f172a">H</text>
-        <rect x="16" y="28" width="18" height="36" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
-        <rect x="86" y="24" width="18" height="40" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
-        {[18, 28, 38, 48].map((y) => (
-          <g key={y}>
-            <rect x="44" y={y} width="14" height="5" rx="1" fill="#e0e7ff" opacity="0.85" />
-            <rect x="62" y={y} width="14" height="5" rx="1" fill="#fde68a" opacity="0.85" />
-          </g>
-        ))}
-      </svg>
-    );
-  }
-  if (tierId === 'bosphorus_suite') {
-    return (
-      <svg viewBox="0 0 120 72" className="h-16 w-28 shrink-0" aria-hidden="true">
-        <rect x="8" y="8" width="104" height="46" rx="6" fill="#0c4a6e" stroke="#fbbf24" strokeWidth="1.5" />
-        <path d="M8 40 Q 34 33, 60 39 T 112 37 L 112 54 L 8 54 Z" fill="#0284c7" opacity="0.7" />
-        <path d="M22 36 Q 60 16, 98 36" fill="none" stroke="#f59e0b" strokeWidth="2" />
-        <line x1="36" y1="22" x2="36" y2="39" stroke="#fde68a" strokeWidth="2" />
-        <line x1="84" y1="22" x2="84" y2="39" stroke="#fde68a" strokeWidth="2" />
-        <rect x="20" y="56" width="80" height="8" rx="3" fill="#78350f" stroke="#f59e0b" strokeWidth="1" />
-      </svg>
-    );
-  }
-  if (tierId === 'plaza_floor') {
-    return (
-      <svg viewBox="0 0 120 72" className="h-16 w-28 shrink-0" aria-hidden="true">
-        <rect x="6" y="64" width="108" height="4" rx="2" fill="#334155" />
-        <rect x="26" y="14" width="68" height="50" rx="4" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-        {[22, 34, 46].map((y) => (
-          <g key={y}>
-            <rect x="33" y={y} width="16" height="7" rx="1.5" fill="#38bdf8" opacity="0.75" />
-            <rect x="52" y={y} width="16" height="7" rx="1.5" fill="#7dd3fc" opacity="0.85" />
-            <rect x="71" y={y} width="16" height="7" rx="1.5" fill="#38bdf8" opacity="0.75" />
-          </g>
-        ))}
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 120 72" className="h-16 w-28 shrink-0" aria-hidden="true">
-      <rect x="14" y="14" width="92" height="50" rx="6" fill="#1e293b" stroke="#64748b" strokeWidth="1.4" />
-      <rect x="28" y="42" width="64" height="6" rx="2" fill="#94a3b8" />
-      <rect x="44" y="24" width="32" height="16" rx="2" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.2" />
-      <rect x="34" y="48" width="5" height="14" fill="#64748b" />
-      <rect x="81" y="48" width="5" height="14" fill="#64748b" />
-    </svg>
-  );
+const SEGMENT_BADGE_STYLE: Record<PersonalAssetSegment, string> = {
+  'Giriş Lüks': 'border-slate-500/40 bg-slate-800/85 text-slate-200',
+  'Üst Segment': 'border-sky-400/45 bg-sky-950/85 text-sky-200',
+  'Süper Lüks': 'border-violet-400/45 bg-violet-950/85 text-violet-200',
+  'Ultra VIP': 'border-amber-400/50 bg-amber-950/85 text-amber-200',
+  'Amiral Gemisi': 'border-[#C8AE7D]/70 bg-[#261E14]/90 text-[#FDE68A]',
+};
+
+function AssetCategoryIcon({ id }: { id: 'all' | PersonalAssetCategoryId }) {
+  if (id === 'vehicles') return <Car className="h-3.5 w-3.5" />;
+  if (id === 'marine') return <Anchor className="h-3.5 w-3.5" />;
+  if (id === 'aviation') return <Plane className="h-3.5 w-3.5" />;
+  if (id === 'property') return <Home className="h-3.5 w-3.5" />;
+  if (id === 'accessories') return <Watch className="h-3.5 w-3.5" />;
+  return <Gem className="h-3.5 w-3.5" />;
 }
 
 export function OfficeModal({
@@ -147,6 +111,7 @@ export function OfficeModal({
   onClose,
 }: OfficeModalProps) {
   const [activeTab, setActiveTab] = useState<OfficeModalTabId>(initialTab);
+  const [assetCategory, setAssetCategory] = useState<'all' | PersonalAssetCategoryId>('all');
 
   useEffect(() => {
     if (open) {
@@ -217,7 +182,13 @@ export function OfficeModal({
             <section className="rounded-xl border border-[#C8AE7D]/45 bg-[#222B38] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <OfficeArchitecturePreview tierId={benefits.tier.id} />
+                  <div className="h-[74px] w-[144px] shrink-0 overflow-hidden rounded-xl border border-[#334155] bg-[#181F29]">
+                    <OfficeInteriorPreview
+                      tierId={benefits.tier.id}
+                      equipmentLevels={state.officeEquipmentLevels}
+                      ownedUpgradeIds={state.officeUpgradeIds}
+                    />
+                  </div>
                   <div className="min-w-0">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#C8AE7D]">
                       Seviye {benefits.tier.level}/4 · Mevcut Merkez Ofis
@@ -605,85 +576,198 @@ export function OfficeModal({
           </div>
         )}
 
-        {activeTab === 'assets' && (
-          <div className="space-y-3" data-testid="office-tab-assets">
-            <section className="rounded-xl border border-[#C8AE7D]/45 bg-[#222B38] p-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Award className="h-5 w-5 text-[#C8AE7D] shrink-0" />
-                <div>
-                  <div className="text-xs font-black text-white">Kişisel Prestij Portföyü</div>
-                  <div className="text-[11px] text-slate-400">
-                    Satın aldığınız kişisel varlıklar kalıcı ofis prestiji ve firma tanınırlığı kazandırır.
-                  </div>
-                </div>
-              </div>
-              <div className="text-right font-mono-num">
-                <div className="text-[10.5px] text-slate-400">Kişisel Varlık Toplamı</div>
-                <div className="text-sm font-black text-[#C8AE7D]">
-                  {formatTL(personalAssetsVal, true)}
-                </div>
-              </div>
-            </section>
+        {activeTab === 'assets' && (() => {
+          const filteredAssets =
+            assetCategory === 'all'
+              ? PERSONAL_ASSETS
+              : PERSONAL_ASSETS.filter((a) => a.categoryId === assetCategory);
+          const totalAssetPrestige = PERSONAL_ASSETS.filter((a) => ownedAssets.has(a.id)).reduce(
+            (sum, a) => sum + a.prestigeBonus,
+            0
+          );
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {PERSONAL_ASSETS.map((asset) => {
-                const owned = ownedAssets.has(asset.id);
-                const canAfford = state.cash >= asset.cost;
-                return (
-                  <div
-                    key={asset.id}
-                    data-testid={`personal-asset-${asset.id}`}
-                    className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
-                      owned
-                        ? 'border-[#7A9E7E]/45 bg-[#7A9E7E]/15'
-                        : 'border-[#334155] bg-[#222B38]'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7E96B0]">
-                            {asset.category}
-                          </span>
-                          <div className="text-sm font-black text-white">{asset.name}</div>
-                        </div>
-                        <span className="font-mono-num text-xs font-black text-[#C8AE7D] shrink-0">
-                          {formatTL(asset.cost, true)}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-400 leading-snug">{asset.description}</p>
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">
-                        <span className="rounded bg-[#C8AE7D]/15 px-2 py-0.5 text-[#C8AE7D]">
-                          +{asset.prestigeBonus} Ofis Prestiji
-                        </span>
-                        <span className="rounded bg-[#7E96B0]/15 px-2 py-0.5 text-[#7E96B0]">
-                          +%{asset.brandBonus} Firma Tanınırlığı
-                        </span>
-                      </div>
+          return (
+            <div className="space-y-3" data-testid="office-tab-assets">
+              {/* Portfolio Summary Banner */}
+              <section className="rounded-[20px] border border-[#C8AE7D]/45 bg-[#222B38] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C8AE7D]/45 bg-[#C8AE7D]/15 text-[#C8AE7D]">
+                    <Award className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-white">
+                      Kişisel Prestij &amp; Lüks Koleksiyon Galerisi
                     </div>
-
-                    {owned ? (
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#7A9E7E]">
-                        <CheckCircle2 className="h-4 w-4" /> Koleksiyonunuzda
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid={`buy-asset-btn-${asset.id}`}
-                        disabled={!canAfford}
-                        onClick={() => onBuyPersonalAsset(asset.id)}
-                        className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#C8AE7D]/45 bg-[#C8AE7D] px-3 text-xs font-black text-[#181F29] hover:bg-[#D2BB8E] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#1D2532] disabled:text-slate-400"
-                      >
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        <span>Satın Al · {formatTL(asset.cost, true)}</span>
-                      </button>
-                    )}
+                    <div className="text-[11px] text-slate-300">
+                      Farklı marka ve segmentlerde lüks araç, yat, özel jet ve Boğaz mülkleriyle prestijinizi zirveye taşıyın.
+                    </div>
                   </div>
-                );
-              })}
+                </div>
+                <div className="flex items-center gap-3 font-mono-num">
+                  <div className="rounded-xl border border-[#334155] bg-[#181F29] px-3 py-1.5 text-right">
+                    <div className="text-[10px] text-slate-400">Koleksiyon</div>
+                    <div className="text-xs font-black text-white">
+                      {ownedAssets.size}/{PERSONAL_ASSETS.length}{' '}
+                      <span className="text-[#C8AE7D]">(+{totalAssetPrestige} Prestij)</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#334155] bg-[#181F29] px-3 py-1.5 text-right">
+                    <div className="text-[10px] text-slate-400">Portföy Değeri</div>
+                    <div className="text-xs font-black text-[#C8AE7D]">
+                      {formatTL(personalAssetsVal, true)}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Category Filter Bar */}
+              <div
+                data-testid="assets-category-filters"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {PERSONAL_ASSET_CATEGORIES.map((cat) => {
+                  const count =
+                    cat.id === 'all'
+                      ? PERSONAL_ASSETS.length
+                      : PERSONAL_ASSETS.filter((a) => a.categoryId === cat.id).length;
+                  const active = assetCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      data-testid={`asset-cat-${cat.id}`}
+                      onClick={() => setAssetCategory(cat.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        active
+                          ? 'border-[#C8AE7D] bg-[#C8AE7D] text-[#181F29]'
+                          : 'border-[#334155] bg-[#181F29] text-slate-300 hover:border-slate-500 hover:text-white'
+                      }`}
+                    >
+                      <AssetCategoryIcon id={cat.id} />
+                      <span>{cat.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 font-mono-num text-[10px] font-black ${
+                          active ? 'bg-[#181F29]/20 text-[#181F29]' : 'bg-[#222B38] text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Visual 2D Showroom Storefront Grid */}
+              <div
+                className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+                  filteredAssets.length > 4 ? 'lg:grid-cols-3' : ''
+                }`}
+              >
+                {filteredAssets.map((asset) => {
+                  const owned = ownedAssets.has(asset.id);
+                  const canAfford = state.cash >= asset.cost;
+                  return (
+                    <div
+                      key={asset.id}
+                      data-testid={`personal-asset-${asset.id}`}
+                      className={`group rounded-[20px] border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+                        owned
+                          ? 'border-emerald-400/50 bg-[#1B2A2B]'
+                          : 'border-[#334155] bg-[#222B38] hover:border-slate-500'
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        {/* 2D Vector Showroom Artwork */}
+                        <div className="relative">
+                          <PersonalAssetIllustration2D
+                            asset={asset}
+                            owned={owned}
+                            className="h-[118px] w-full"
+                          />
+                          {/* Segment Pill Top-Left */}
+                          <span
+                            className={`absolute left-2 top-2 rounded-full border px-2 py-0.5 text-[10px] font-extrabold backdrop-blur-sm ${
+                              SEGMENT_BADGE_STYLE[asset.segment]
+                            }`}
+                          >
+                            {asset.segment}
+                          </span>
+                          {/* Owned Pill Top-Right */}
+                          {owned && (
+                            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-950/90 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" /> SİZDE
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Brand, Model & Price */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div
+                              className="text-[10px] font-extrabold uppercase tracking-wider"
+                              style={{ color: asset.accentColor }}
+                            >
+                              {asset.brand} · {asset.category}
+                            </div>
+                            <div className="truncate text-sm font-black text-white">
+                              {asset.model}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-lg bg-[#181F29] px-2 py-1 font-mono-num text-xs font-black text-[#C8AE7D]">
+                            {formatTL(asset.cost, true)}
+                          </span>
+                        </div>
+
+                        {/* Technical Specs Chips */}
+                        <div className="flex flex-wrap gap-1">
+                          {asset.specs.map((spec) => (
+                            <span
+                              key={spec}
+                              className="rounded-md border border-[#334155] bg-[#181F29] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300"
+                            >
+                              {spec}
+                            </span>
+                          ))}
+                        </div>
+
+                        <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">
+                          {asset.description}
+                        </p>
+
+                        {/* Prestige & Brand Recognition Bonuses */}
+                        <div className="flex flex-wrap gap-1.5 text-[10.5px] font-bold">
+                          <span className="rounded-md bg-[#C8AE7D]/15 px-2 py-0.5 text-[#C8AE7D]">
+                            +{asset.prestigeBonus} Ofis Prestiji
+                          </span>
+                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-sky-300">
+                            +%{asset.brandBonus} Tanınırlık
+                          </span>
+                        </div>
+                      </div>
+
+                      {owned ? (
+                        <div className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 text-xs font-black text-emerald-300">
+                          <CheckCircle2 className="h-4 w-4" /> Koleksiyonunuzda
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`buy-asset-btn-${asset.id}`}
+                          disabled={!canAfford}
+                          onClick={() => onBuyPersonalAsset(asset.id)}
+                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C8AE7D]/50 bg-[#C8AE7D] px-3 text-xs font-black text-[#181F29] hover:bg-[#D5BE92] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#181F29] disabled:text-slate-400"
+                        >
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          <span>Satın Al · {formatTL(asset.cost, true)}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </MobileGameModal>
     </div>
   );

@@ -7,10 +7,12 @@ import type {
   OfficeTierId,
   OfficeUpgradeDef,
   OwnedBusiness,
+  PersonalAssetCategoryId,
   PersonalAssetDef,
   ServiceQualityReport,
   StaffRole,
 } from '../types/game';
+import { appendAccountTransaction } from './accountLedger';
 import { getBranchStaffSlots, resolveBusinessAutomation } from './hrEngine';
 
 export const OFFICE_TIERS: OfficeTierDef[] = [
@@ -206,53 +208,326 @@ export const OFFICE_UPGRADES: OfficeUpgradeDef[] = [
   },
 ];
 
+export interface PersonalAssetCategoryTab {
+  id: 'all' | PersonalAssetCategoryId;
+  label: string;
+}
+
+export const PERSONAL_ASSET_CATEGORIES: PersonalAssetCategoryTab[] = [
+  { id: 'all', label: 'Tümü' },
+  { id: 'vehicles', label: 'Lüks Araçlar' },
+  { id: 'marine', label: 'Deniz Taşıtları' },
+  { id: 'aviation', label: 'Hava Araçları' },
+  { id: 'property', label: 'Gayrimenkul' },
+  { id: 'accessories', label: 'Saat & Aksesuar' },
+];
+
 export const PERSONAL_ASSETS: PersonalAssetDef[] = [
+  // ---- SAAT & AKSESUAR ----
   {
     id: 'classic_watch',
-    name: 'İsviçre Klasik Saat',
-    category: 'Aksesuar',
-    description: 'İş toplantılarında güven ve titizlik simgesi olan sınırlı üretim mekanik kol saati.',
+    name: 'ChronoGeneve Heritage Tourbillon',
+    category: 'Saat & Aksesuar',
+    categoryId: 'accessories',
+    brand: 'ChronoGeneve',
+    model: 'Heritage Tourbillon 41',
+    segment: 'Giriş Lüks',
+    illustrationKey: 'watch_tourbillon',
+    accentColor: '#C8AE7D',
+    specs: ['18K Pembe Altın', '72 Saat Rezerv', 'Sınırlı Seri'],
+    description:
+      'İsviçre el işçiliği safir camlı tourbillon kol saati; iş toplantılarında güven ve titizlik simgesi.',
     cost: 480_000,
     prestigeBonus: 3,
     brandBonus: 1,
   },
+
+  // ---- LÜKS ARAÇLAR (4 FARKLI MARKA & SEGMENT) ----
   {
     id: 'luxury_sedan',
-    name: 'Makam Aracı (Lüks Sedan)',
-    category: 'Ulaşım',
-    description: 'Şoförlü zırhlı makam aracı; banka ve tedarikçi ziyaretlerinde kurumsal ağırlık sağlar.',
+    name: 'Valerion S-Line Executive',
+    category: 'Lüks Araçlar',
+    categoryId: 'vehicles',
+    brand: 'Valerion',
+    model: 'S-Line 580 Executive',
+    segment: 'Üst Segment',
+    illustrationKey: 'sedan_executive',
+    accentColor: '#38BDF8',
+    specs: ['V8 Hibrit · 510 BG', 'Şoförlü VIP Kabin', 'Zırh Seviye B4'],
+    description:
+      'Şoförlü kurumsal makam sedanı; banka genel müdürlüğü ve tedarikçi ziyaretlerinde anında saygınlık sağlar.',
     cost: 4_800_000,
     prestigeBonus: 6,
     brandBonus: 3,
   },
   {
-    id: 'bosphorus_residence',
-    name: 'Boğaz Manzaralı Rezidans',
-    category: 'Gayrimenkul',
-    description: 'İstanbul Boğazı’na hakim özel rezidans dairesi; iş dünyasında seçkin çevre kazandırır.',
-    cost: 45_000_000,
+    id: 'armored_suv',
+    name: 'Bosphorus Kronos V8 Zırhlı SUV',
+    category: 'Lüks Araçlar',
+    categoryId: 'vehicles',
+    brand: 'Bosphorus Motors',
+    model: 'Kronos V8 Guard',
+    segment: 'Üst Segment',
+    illustrationKey: 'suv_armored',
+    accentColor: '#94A3B8',
+    specs: ['4.4L Bi-Turbo · 625 BG', '4x4 Hava Süspansiyon', 'B6 Zırh Paketi'],
+    description:
+      'Şehirlerarası şube denetimleri için üst düzey konfor ve balistik güvenlik sunan VIP makam SUV.',
+    cost: 9_500_000,
+    prestigeBonus: 8,
+    brandBonus: 4,
+  },
+  {
+    id: 'gt_supercar',
+    name: 'Anatolia Corsa GT Spyder',
+    category: 'Lüks Araçlar',
+    categoryId: 'vehicles',
+    brand: 'Anatolia GT',
+    model: 'Corsa V10 Spyder',
+    segment: 'Süper Lüks',
+    illustrationKey: 'supercar_gt',
+    accentColor: '#F43F5E',
+    specs: ['330 km/s · 0-100: 2.8 sn', 'Karbon Şasi', 'Açık Tavan'],
+    description:
+      'Hafta sonu Boğaz turları ve prestijli lansman geceleri için tasarlanmış sınırlı üretim süper spor otomobil.',
+    cost: 22_000_000,
+    prestigeBonus: 10,
+    brandBonus: 6,
+  },
+  {
+    id: 'hyper_coupe',
+    name: 'Aurelia Zenith W16 Hypercar',
+    category: 'Lüks Araçlar',
+    categoryId: 'vehicles',
+    brand: 'Aurelia',
+    model: 'Zenith W16 Atelier',
+    segment: 'Amiral Gemisi',
+    illustrationKey: 'hypercar_w16',
+    accentColor: '#F59E0B',
+    specs: ['420 km/s · 1.600 BG', 'El Yapımı Karbon', 'Dünyada 20 Adet'],
+    description:
+      'Koleksiyonluk hiper otomobil. Medyada ve iş dünyasında imparatorluğunuzun zirve gücünü simgeler.',
+    cost: 68_000_000,
+    prestigeBonus: 14,
+    brandBonus: 8,
+  },
+
+  // ---- DENİZ TAŞITLARI (4 FARKLI MARKA & SEGMENT) ----
+  {
+    id: 'sport_cruiser',
+    name: 'EgeRiva 44 Sport Cruiser',
+    category: 'Deniz Taşıtları',
+    categoryId: 'marine',
+    brand: 'EgeRiva Marine',
+    model: '44 Corsa Express',
+    segment: 'Üst Segment',
+    illustrationKey: 'boat_cruiser',
+    accentColor: '#22D3EE',
+    specs: ['13.5 Metre · 42 Knot', '2 VIP Kabin', 'Teak Güverte'],
+    description:
+      'Çeşme ve Bodrum koylarına hızlı kaçamaklar için sportif çizgili lüks günlük sürat teknesi.',
+    cost: 18_500_000,
+    prestigeBonus: 7,
+    brandBonus: 4,
+  },
+  {
+    id: 'sailing_catamaran',
+    name: 'Bodrum Blue 68 Katamaran',
+    category: 'Deniz Taşıtları',
+    categoryId: 'marine',
+    brand: 'Bodrum Blue',
+    model: 'Blue 68 Oceanis',
+    segment: 'Süper Lüks',
+    illustrationKey: 'catamaran_sail',
+    accentColor: '#10B981',
+    specs: ['21 Metre · Hibrit Yelken', '4 Süit Kabin', 'Güneş Enerjisi'],
+    description:
+      'Geniş güverteli çift gövdeli lüks katamaran; Ege adalarında seçkin iş ortaklarıyla uzun yolculuklar için.',
+    cost: 54_000_000,
     prestigeBonus: 9,
     brandBonus: 5,
   },
   {
     id: 'private_yacht',
-    name: 'Özel Motoryat',
-    category: 'Denizcilik',
-    description: 'Göcek ve Bodrum koylarında yatırımcıları ağırlayabileceğiniz 32 metrelik özel yat.',
+    name: 'Marmara Sovereign 38M Motoryat',
+    category: 'Deniz Taşıtları',
+    categoryId: 'marine',
+    brand: 'Marmara Yachts',
+    model: 'Sovereign 38M Tri-Deck',
+    segment: 'Ultra VIP',
+    illustrationKey: 'motoryacht_38',
+    accentColor: '#38BDF8',
+    specs: ['38 Metre · 3 Güverte', '5 Süit · 6 Mürettebat', 'Beach Club'],
+    description:
+      'Göcek ve Bodrum koylarında yatırımcıları ağırlayabileceğiniz üç güverteli özel yapım motoryat.',
     cost: 135_000_000,
-    prestigeBonus: 11,
+    prestigeBonus: 12,
     brandBonus: 7,
   },
   {
+    id: 'mega_superyacht',
+    name: 'Poseidon Imperial 72M Süperyat',
+    category: 'Deniz Taşıtları',
+    categoryId: 'marine',
+    brand: 'Poseidon Shipyard',
+    model: 'Imperial 72M Explorer',
+    segment: 'Amiral Gemisi',
+    illustrationKey: 'superyacht_72',
+    accentColor: '#C8AE7D',
+    specs: ['72 Metre · Heli Pisti', 'Sonsuzluk Havuzu', 'Okyanus Aşırı'],
+    description:
+      'Kendi helikopter pisti ve sinema salonuna sahip yüzen saray; Akdeniz’in en prestijli holding simgesi.',
+    cost: 620_000_000,
+    prestigeBonus: 18,
+    brandBonus: 12,
+  },
+
+  // ---- HAVA ARAÇLARI (4 FARKLI MARKA & SEGMENT) ----
+  {
+    id: 'city_helicopter',
+    name: 'HeliCraft Viper-X VIP Helikopter',
+    category: 'Hava Araçları',
+    categoryId: 'aviation',
+    brand: 'HeliCraft',
+    model: 'Viper-X Twin VIP',
+    segment: 'Süper Lüks',
+    illustrationKey: 'heli_vip',
+    accentColor: '#A78BFA',
+    specs: ['295 km/s · Çift Türbin', '8 VIP Yolcu', 'Çatı Pisti Uyumlu'],
+    description:
+      'İstanbul trafiğini aşarak plazanızdan fabrikalarınıza dakikalar içinde ulaşmanızı sağlayan çift motorlu VIP helikopter.',
+    cost: 78_000_000,
+    prestigeBonus: 11,
+    brandBonus: 6,
+  },
+  {
+    id: 'light_jet',
+    name: 'TurkaJet Falcon-6 Light Jet',
+    category: 'Hava Araçları',
+    categoryId: 'aviation',
+    brand: 'TurkaJet',
+    model: 'Falcon-6X Executive',
+    segment: 'Ultra VIP',
+    illustrationKey: 'jet_light',
+    accentColor: '#38BDF8',
+    specs: ['4.800 km Menzil', '9 Yolcu · 860 km/s', 'Kısa Pist İnişi'],
+    description:
+      'Türkiye’nin tüm illerine ve Avrupa başkentlerine aktarmasız uçuş sağlayan çevik kurumsal hafif iş jeti.',
+    cost: 210_000_000,
+    prestigeBonus: 13,
+    brandBonus: 8,
+  },
+  {
     id: 'private_jet',
-    name: 'Özel İş Jeti',
-    category: 'Havacılık',
-    description: '81 ildeki şubelerinizi aynı gün denetlemenizi sağlayan kıtalararası özel iş jeti.',
+    name: 'AeroVanguard G650 İş Jeti',
+    category: 'Hava Araçları',
+    categoryId: 'aviation',
+    brand: 'AeroVanguard',
+    model: 'G650 Long-Range',
+    segment: 'Ultra VIP',
+    illustrationKey: 'jet_business',
+    accentColor: '#F59E0B',
+    specs: ['13.800 km Menzil', '16 Yolcu · Mach 0.92', 'Uyku Kabini'],
+    description:
+      '81 ildeki şubelerinizi ve global finans merkezlerini aynı gün denetlemenizi sağlayan kıtalararası özel iş jeti.',
     cost: 480_000_000,
-    prestigeBonus: 15,
+    prestigeBonus: 16,
     brandBonus: 10,
   },
+  {
+    id: 'global_airliner',
+    name: 'Sovereign Sky-880 VIP Airliner',
+    category: 'Hava Araçları',
+    categoryId: 'aviation',
+    brand: 'Sovereign Aero',
+    model: 'Sky-880 BBJ Presidential',
+    segment: 'Amiral Gemisi',
+    illustrationKey: 'jet_airliner',
+    accentColor: '#C8AE7D',
+    specs: ['17.500 km Menzil', '28 Yolcu · Toplantı Odası', 'Master Süit'],
+    description:
+      'İçinde yönetim kurulu odası ve özel süit bulunan gökyüzü sarayı; küresel holdinglerin nihai statü sembolü.',
+    cost: 1_450_000_000,
+    prestigeBonus: 22,
+    brandBonus: 15,
+  },
+
+  // ---- GAYRİMENKUL (2 PRESTİJLİ MÜLK) ----
+  {
+    id: 'bosphorus_residence',
+    name: 'Boğaz Estates Bebek Penthouse',
+    category: 'Gayrimenkul',
+    categoryId: 'property',
+    brand: 'Boğaz Estates',
+    model: 'Bebek Panorama 420m²',
+    segment: 'Süper Lüks',
+    illustrationKey: 'property_penthouse',
+    accentColor: '#38BDF8',
+    specs: ['420 m² Teraslı', '360° Boğaz Manzarası', 'Özel Asansör'],
+    description:
+      'İstanbul Boğazı’na hakim özel penthouse rezidans; iş dünyasında seçkin çevre ve prestij kazandırır.',
+    cost: 45_000_000,
+    prestigeBonus: 9,
+    brandBonus: 5,
+  },
+  {
+    id: 'bosphorus_mansion',
+    name: 'Boğaz Estates Tarihi Yalı & İskele',
+    category: 'Gayrimenkul',
+    categoryId: 'property',
+    brand: 'Boğaz Estates',
+    model: 'Yeniköy 1. Derece Yalı',
+    segment: 'Amiral Gemisi',
+    illustrationKey: 'property_mansion',
+    accentColor: '#C8AE7D',
+    specs: ['1.250 m² · Özel Rıhtım', 'Yat İskelesi', 'Tarihi Koruma'],
+    description:
+      'Boğaz’a sıfır özel yat iskeleli tarihi yalı; Türkiye’nin en köklü iş insanlarının zirve koleksiyon parçası.',
+    cost: 340_000_000,
+    prestigeBonus: 17,
+    brandBonus: 11,
+  },
 ];
+
+export function getOfficeVisualStage(level: number): 1 | 2 | 3 | 4 {
+  const safe = Number.isFinite(level) ? Math.max(1, Math.round(level)) : 1;
+  if (safe >= 8) return 4;
+  if (safe >= 5) return 3;
+  if (safe >= 2) return 2;
+  return 1;
+}
+
+const EQUIPMENT_VISUAL_STAGE_LABELS: Record<OfficeEquipmentId, [string, string, string, string]> = {
+  exec_desk: [
+    'Temel Çalışma Masası',
+    'Ceviz Yönetici Masası + Çift Ekran',
+    'L-Tipi CEO Masası + Deri Koltuk',
+    'Mermer Komuta Masası + 3’lü Ekran',
+  ],
+  meeting_room: [
+    'Standart Görüşme Köşesi',
+    'Cam Yuvarlak Toplantı Masası',
+    'Oval Kurul Masası + Sunum Ekranı',
+    'VIP Yönetim Kurulu Süiti',
+  ],
+  guest_hospitality: [
+    'Sade Kahve Köşesi',
+    'Tasarım Koltuk + Yeşil Bitki',
+    'Kadife VIP Kanepe + Espresso Bar',
+    'Yatırımcı Lounge + Mermer Bar',
+  ],
+  security_secretariat: [
+    'Temel Giriş Kontrolü',
+    'Akıllı Kamera + İnterkom',
+    'Biyometrik Kapı + Sekreterya Ekranı',
+    'Resepsiyon Desk + Çift Kamera + Amblem',
+  ],
+};
+
+export function getEquipmentVisualLabel(id: OfficeEquipmentId, level: number): string {
+  const stage = getOfficeVisualStage(level);
+  return EQUIPMENT_VISUAL_STAGE_LABELS[id][stage - 1];
+}
 
 const EXEC_RANK: Record<'sube_muduru' | 'bolge_sorumlusu' | 'genel_mudur' | 'ceo', number> = {
   sube_muduru: 1,
@@ -410,14 +685,24 @@ export function upgradeOfficeTier(
     };
   }
 
+  const nextCash = state.cash - target.cost;
   return {
     ok: true,
     tier: target,
     state: {
       ...state,
-      cash: state.cash - target.cost,
+      cash: nextCash,
       officeTierId: target.id,
       brandRecognition: Number(Math.min(100, brand + 4).toFixed(1)),
+      accountLedger: appendAccountTransaction(state, {
+        type: 'expense',
+        category: 'isletme',
+        title: `Ofis Yükseltmesi: ${target.name}`,
+        detail: `Kademe ${target.level}/4 · +${target.basePrestige} Taban Prestij`,
+        amount: target.cost,
+        balanceAfter: nextCash,
+        timestamp: now,
+      }),
       lastSavedAt: now,
     },
   };
@@ -454,14 +739,24 @@ export function buyOfficeUpgrade(
     };
   }
 
+  const nextCash = state.cash - upg.cost;
   return {
     ok: true,
     upgrade: upg,
     state: {
       ...state,
-      cash: state.cash - upg.cost,
+      cash: nextCash,
       officeUpgradeIds: [...owned, upgradeId],
       brandRecognition: Number(Math.min(100, (state.brandRecognition ?? 5) + upg.brandBonus).toFixed(1)),
+      accountLedger: appendAccountTransaction(state, {
+        type: 'expense',
+        category: 'isletme',
+        title: `Ofis Yatırımı: ${upg.name}`,
+        detail: `+${upg.prestigeBonus} Prestij · +%${upg.brandBonus} Tanınırlık`,
+        amount: upg.cost,
+        balanceAfter: nextCash,
+        timestamp: now,
+      }),
       lastSavedAt: now,
     },
   };
@@ -505,6 +800,7 @@ export function upgradeOfficeEquipment(
     ...(state.officeEquipmentLevels ?? {}),
     [equipmentId]: newLevel,
   };
+  const nextCash = state.cash - cost;
 
   return {
     ok: true,
@@ -513,11 +809,20 @@ export function upgradeOfficeEquipment(
     cost,
     state: {
       ...state,
-      cash: state.cash - cost,
+      cash: nextCash,
       officeEquipmentLevels: nextLevels,
       brandRecognition: Number(
         Math.min(100, (state.brandRecognition ?? 5) + item.brandBonusPerLevel).toFixed(1)
       ),
+      accountLedger: appendAccountTransaction(state, {
+        type: 'expense',
+        category: 'isletme',
+        title: `${item.name} (Sv. ${newLevel})`,
+        detail: getEquipmentVisualLabel(equipmentId, newLevel),
+        amount: cost,
+        balanceAfter: nextCash,
+        timestamp: now,
+      }),
       lastSavedAt: now,
     },
   };
@@ -543,16 +848,26 @@ export function buyPersonalAsset(
     };
   }
 
+  const nextCash = state.cash - asset.cost;
   return {
     ok: true,
     asset,
     state: {
       ...state,
-      cash: state.cash - asset.cost,
+      cash: nextCash,
       personalAssetIds: [...owned, assetId],
       brandRecognition: Number(
         Math.min(100, (state.brandRecognition ?? 5) + asset.brandBonus).toFixed(1)
       ),
+      accountLedger: appendAccountTransaction(state, {
+        type: 'expense',
+        category: 'finans',
+        title: `Kişisel Varlık: ${asset.brand} ${asset.model}`,
+        detail: `${asset.category} · +${asset.prestigeBonus} Prestij`,
+        amount: asset.cost,
+        balanceAfter: nextCash,
+        timestamp: now,
+      }),
       lastSavedAt: now,
     },
   };

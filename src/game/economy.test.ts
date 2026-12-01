@@ -1986,7 +1986,7 @@ test('v1.4.1 Ofisim System: 4 Office Tiers, Equipment Upgrades, Personal Assets,
   state.cash = 3_000_000;
   assert.equal(OFFICE_TIERS.length, 4);
   assert.equal(OFFICE_UPGRADES.length, 6);
-  assert.equal(PERSONAL_ASSETS.length, 5);
+  assert.ok(PERSONAL_ASSETS.length >= 15);
 
   // Home Office starts at 10 prestige and blocks Bölge Sorumlusu / Genel Müdür / CEO
   const homeBenefits = calculateOfficeBenefits(state);

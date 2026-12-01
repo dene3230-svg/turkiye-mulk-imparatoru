@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarCheck2,
   Car,
+  Eye,
   FileSpreadsheet,
   Landmark,
   Lock,
@@ -41,7 +42,9 @@ import { formatTL } from '../game/economy';
 import {
   OFFICE_EQUIPMENT_ITEMS,
   OFFICE_EQUIPMENT_MAX_LEVEL,
+  PERSONAL_ASSETS,
   calculatePersonalAssetsValuation,
+  getEquipmentVisualLabel,
   getNextOfficeTier,
   getOfficeEquipmentLevel,
   getOfficeEquipmentUpgradeCost,
@@ -1163,6 +1166,18 @@ export function OfficeWorkspace({
   onUpgradeOfficeTier,
   onOpenOfficeModal,
 }: OfficeWorkspaceProps) {
+  const [hoveredEquipId, setHoveredEquipId] = useState<OfficeEquipmentId | null>(null);
+  const [pinnedPreviewEquipId, setPinnedPreviewEquipId] = useState<OfficeEquipmentId | null>(null);
+  const [justUpgradedEquipId, setJustUpgradedEquipId] = useState<OfficeEquipmentId | null>(null);
+
+  const activePreviewEquipId = pinnedPreviewEquipId ?? hoveredEquipId;
+  const activePreviewDef = activePreviewEquipId
+    ? OFFICE_EQUIPMENT_ITEMS.find((i) => i.id === activePreviewEquipId) ?? null
+    : null;
+  const activePreviewCurrentLevel = activePreviewEquipId
+    ? getOfficeEquipmentLevel(state, activePreviewEquipId)
+    : 1;
+
   const currentTier = getOfficeTierById(state.officeTierId);
   const nextTier = getNextOfficeTier(state.officeTierId);
   const ownedAssetsCount = (state.personalAssetIds ?? []).length;
@@ -1176,6 +1191,14 @@ export function OfficeWorkspace({
     Boolean(nextTier) &&
     state.cash >= (nextTier?.cost ?? 0) &&
     (state.brandRecognition ?? 5) >= (nextTier?.minBrandRecognition ?? 0);
+
+  const handleTriggerUpgrade = (id: OfficeEquipmentId) => {
+    onUpgradeEquipment(id);
+    setJustUpgradedEquipId(id);
+    window.setTimeout(() => {
+      setJustUpgradedEquipId((prev) => (prev === id ? null : prev));
+    }, 1800);
+  };
 
   return (
     <section
@@ -1209,17 +1232,97 @@ export function OfficeWorkspace({
             </div>
           </div>
 
-          {/* Architectural Interior Preview Card */}
+          {/* Reactive Architectural 2D Interior Preview Card */}
           <div
             data-testid="office-interior-preview"
-            className="relative min-h-[96px] flex-[1.15] overflow-hidden rounded-[20px] border border-[#334155] bg-[#181F29]"
+            className="flex flex-col overflow-hidden rounded-[20px] border border-[#334155] bg-[#141B26]"
           >
-            <OfficeInteriorPreview tierId={currentTier.id} />
-            <div className="absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-[#334155]/70 bg-[#181F29]/90 px-2.5 py-1.5 text-[8.5px] font-bold text-slate-200 lg:px-3 lg:py-2 lg:text-[10px]">
-              <span className="truncate">{currentTier.subtitle}</span>
-              <span className="shrink-0 rounded-md border border-[#C8AE7D]/45 bg-[#222B38] px-1.5 py-0.5 font-mono-num text-[#C8AE7D]">
+            {/* Header strip above the 2D room */}
+            <div
+              data-testid="office-preview-status-badge"
+              className="flex items-center justify-between gap-2 border-b border-[#334155]/70 bg-[#181F29] px-3 py-1.5 text-[9.5px] font-bold"
+            >
+              {activePreviewDef ? (
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-sky-300">
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    Önizleme: {activePreviewDef.name} (Sv. {activePreviewCurrentLevel} →{' '}
+                    {Math.min(OFFICE_EQUIPMENT_MAX_LEVEL, activePreviewCurrentLevel + 1)})
+                  </span>
+                </span>
+              ) : (
+                <span className="truncate text-slate-200">Canlı 2D Ofis Görünümü</span>
+              )}
+              <span className="shrink-0 rounded-md border border-[#C8AE7D]/45 bg-[#222B38] px-1.5 py-0.5 font-mono-num text-[9px] text-[#C8AE7D]">
                 Tanınırlık %{metrics.brandRecognitionPct}
               </span>
+            </div>
+
+            {/* Full uncropped 360:175 2D Room Canvas */}
+            <div className="relative aspect-[360/175] w-full bg-[#101722]">
+              <OfficeInteriorPreview
+                tierId={currentTier.id}
+                equipmentLevels={state.officeEquipmentLevels}
+                ownedUpgradeIds={state.officeUpgradeIds}
+                previewEquipmentId={activePreviewEquipId}
+                justUpgradedId={justUpgradedEquipId}
+              />
+            </div>
+
+            {/* Bottom active furniture caption + 4-zone quick pills */}
+            <div className="border-t border-[#334155]/70 bg-[#181F29] px-3 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
+                <span className="truncate text-slate-200">
+                  {activePreviewEquipId
+                    ? getEquipmentVisualLabel(
+                        activePreviewEquipId,
+                        Math.min(OFFICE_EQUIPMENT_MAX_LEVEL, activePreviewCurrentLevel + 1)
+                      )
+                    : currentTier.subtitle}
+                </span>
+                {activePreviewEquipId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinnedPreviewEquipId(null);
+                      setHoveredEquipId(null);
+                    }}
+                    className="shrink-0 text-[9px] font-extrabold text-sky-300 hover:underline"
+                  >
+                    Sıfırla
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-4 gap-1 text-[8.5px] font-bold">
+                {OFFICE_EQUIPMENT_ITEMS.map((eq) => {
+                  const lv = getOfficeEquipmentLevel(state, eq.id);
+                  const isAct = activePreviewEquipId === eq.id;
+                  const shortName =
+                    eq.id === 'exec_desk'
+                      ? 'Masa'
+                      : eq.id === 'meeting_room'
+                      ? 'Toplantı'
+                      : eq.id === 'guest_hospitality'
+                      ? 'Misafir'
+                      : 'Güvenlik';
+                  return (
+                    <button
+                      key={eq.id}
+                      type="button"
+                      onClick={() =>
+                        setPinnedPreviewEquipId((prev) => (prev === eq.id ? null : eq.id))
+                      }
+                      className={`truncate rounded-md border px-1.5 py-0.5 text-center transition-colors ${
+                        isAct
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-[#334155] bg-[#222B38] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {shortName} · Sv.{lv}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -1290,10 +1393,13 @@ export function OfficeWorkspace({
           data-testid="office-col-center"
           className="flex min-h-0 flex-col gap-1.5 min-[680px]:col-span-4 lg:gap-2.5"
         >
-          <div className="shrink-0 px-0.5 leading-tight">
+          <div className="shrink-0 flex items-center justify-between gap-2 px-0.5 leading-tight">
             <h2 className="text-[10px] font-extrabold tracking-wide text-slate-100 lg:text-xs">
               OFİS DONANIMLARI & YÜKSELTMELER
             </h2>
+            <span className="hidden text-[9.5px] font-semibold text-sky-300 lg:inline">
+              Üzerine gelerek 2D önizle
+            </span>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col gap-1.5 lg:gap-2.5">
@@ -1303,15 +1409,30 @@ export function OfficeWorkspace({
               const upgradeCost = getOfficeEquipmentUpgradeCost(item.id, level);
               const canAfford = !isMax && state.cash >= upgradeCost;
               const pct = Math.round((level / OFFICE_EQUIPMENT_MAX_LEVEL) * 100);
+              const isPinned = pinnedPreviewEquipId === item.id;
+              const isPreviewing = activePreviewEquipId === item.id;
+              const visualLabel = getEquipmentVisualLabel(item.id, level);
 
               return (
                 <div
                   key={item.id}
                   data-testid={`office-equip-card-${item.id}`}
-                  className="flex min-h-0 flex-1 items-center justify-between gap-1.5 rounded-[20px] border border-[#334155] bg-[#222B38] px-2 py-1.5 transition-colors hover:border-[#475569] lg:gap-2.5 lg:px-3.5 lg:py-2.5"
+                  onMouseEnter={() => setHoveredEquipId(item.id)}
+                  onMouseLeave={() => setHoveredEquipId((prev) => (prev === item.id ? null : prev))}
+                  className={`flex min-h-0 flex-1 items-center justify-between gap-1.5 rounded-[20px] border bg-[#222B38] px-2 py-1.5 transition-colors lg:gap-2.5 lg:px-3.5 lg:py-2.5 ${
+                    isPreviewing
+                      ? 'border-sky-400/70 bg-[#253142]'
+                      : 'border-[#334155] hover:border-[#475569]'
+                  }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#7E96B0]/15 text-[#7E96B0] lg:h-10 lg:w-10">
+                    <div
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border lg:h-10 lg:w-10 ${
+                        isPreviewing
+                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-300'
+                          : 'border-[#334155] bg-[#7E96B0]/15 text-[#7E96B0]'
+                      }`}
+                    >
                       <EquipmentIcon id={item.id} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1329,49 +1450,70 @@ export function OfficeWorkspace({
                           (Sv. {level})
                         </span>
                       </div>
-                      <div className="hidden truncate text-[10px] text-slate-400 lg:block">
-                        {item.shortBenefit}
+                      <div className="hidden truncate text-[10px] text-slate-300 lg:block">
+                        {visualLabel}
                       </div>
                       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#1D2532] lg:mt-1.5 lg:h-2">
                         <div
-                          className="h-full rounded-full bg-[#7A9E7E] transition-all duration-300"
+                          className="h-full rounded-full bg-emerald-400 transition-all duration-300"
                           style={{ width: `${Math.max(10, pct)}%` }}
                         />
                       </div>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid={`office-equip-upgrade-${item.id}`}
-                    disabled={isMax}
-                    onClick={() => onUpgradeEquipment(item.id)}
-                    title={
-                      isMax
-                        ? `${item.name} maksimum seviyede`
-                        : `${item.name} Sv. ${level + 1} · ${formatTL(upgradeCost)}`
-                    }
-                    className={`flex shrink-0 flex-col items-center justify-center rounded-full px-2 py-1 text-center transition-all lg:min-w-[84px] lg:px-3.5 lg:py-1.5 ${
-                      isMax
-                        ? 'cursor-default border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-[#7A9E7E]'
-                        : canAfford
-                        ? 'bg-[#7E96B0] text-[#181F29]  hover:brightness-110 active:scale-95'
-                        : 'border border-[#334155] bg-[#7E96B0]/15 text-[#7E96B0] hover:bg-[#7E96B0]/15'
-                    }`}
-                  >
-                    <span className="text-[8.5px] font-black leading-none tracking-wide lg:text-[10.5px] whitespace-nowrap">
-                      {isMax ? 'MAKS' : 'YÜKSELT'}
-                    </span>
+                  <div className="flex shrink-0 items-center gap-1">
                     {!isMax && (
-                      <span
-                        className={`mt-0.5 font-mono-num text-[7.5px] font-bold leading-none lg:text-[9px] whitespace-nowrap ${
-                          canAfford ? 'text-slate-900' : 'text-[#7E96B0]/90'
+                      <button
+                        type="button"
+                        data-testid={`office-equip-preview-${item.id}`}
+                        onClick={() =>
+                          setPinnedPreviewEquipId((prev) => (prev === item.id ? null : item.id))
+                        }
+                        title="Sonraki seviyeyi ofis 2D görselinde önizle"
+                        className={`flex h-7 w-7 items-center justify-center rounded-full border transition-colors lg:h-8 lg:w-8 ${
+                          isPinned
+                            ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                            : 'border-[#334155] bg-[#181F29] text-slate-400 hover:border-sky-400/50 hover:text-sky-300'
                         }`}
+                        aria-label={`${item.name} 2D Önizle`}
                       >
-                        {formatTL(upgradeCost, true)}
-                      </span>
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      data-testid={`office-equip-upgrade-${item.id}`}
+                      disabled={isMax}
+                      onClick={() => handleTriggerUpgrade(item.id)}
+                      title={
+                        isMax
+                          ? `${item.name} maksimum seviyede`
+                          : `${item.name} Sv. ${level + 1} · ${formatTL(upgradeCost)}`
+                      }
+                      className={`flex shrink-0 flex-col items-center justify-center rounded-full px-2 py-1 text-center transition-all lg:min-w-[78px] lg:px-3 lg:py-1.5 ${
+                        isMax
+                          ? 'cursor-default border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-[#7A9E7E]'
+                          : canAfford
+                          ? 'bg-[#C8AE7D] text-[#181F29] hover:brightness-110 active:scale-95'
+                          : 'border border-[#334155] bg-[#7E96B0]/15 text-[#7E96B0] hover:bg-[#7E96B0]/20'
+                      }`}
+                    >
+                      <span className="text-[8.5px] font-black leading-none tracking-wide lg:text-[10px] whitespace-nowrap">
+                        {isMax ? 'MAKS' : 'YÜKSELT'}
+                      </span>
+                      {!isMax && (
+                        <span
+                          className={`mt-0.5 font-mono-num text-[7.5px] font-bold leading-none lg:text-[8.5px] whitespace-nowrap ${
+                            canAfford ? 'text-slate-900' : 'text-[#7E96B0]/90'
+                          }`}
+                        >
+                          {formatTL(upgradeCost, true)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -1496,8 +1638,8 @@ export function OfficeWorkspace({
                   !nextTier
                     ? 'cursor-default border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-[#7A9E7E]'
                     : canAffordNextTier
-                    ? 'border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-emerald-100  hover:bg-[#7A9E7E]/35'
-                    : 'border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-[#7A9E7E] hover:bg-[#7A9E7E]/15'
+                    ? 'border border-[#7A9E7E]/45 bg-[#7A9E7E]/25 text-emerald-100 hover:bg-[#7A9E7E]/35'
+                    : 'border border-[#7A9E7E]/45 bg-[#7A9E7E]/15 text-[#7A9E7E] hover:bg-[#7A9E7E]/20'
                 }`}
               >
                 {nextTier ? 'YÜKSELT' : 'MAKSİMUM'}
@@ -1506,17 +1648,17 @@ export function OfficeWorkspace({
                 type="button"
                 data-testid="office-open-upgrades-btn"
                 onClick={() => onOpenOfficeModal('design')}
-                className="rounded-full border border-[#334155] bg-[#7E96B0]/15 py-1 text-[9.5px] font-extrabold tracking-wide text-sky-100 hover:bg-[#7E96B0]/15 lg:py-1.5 lg:text-[11px] whitespace-nowrap"
+                className="rounded-full border border-[#334155] bg-[#7E96B0]/15 py-1 text-[9.5px] font-extrabold tracking-wide text-sky-100 hover:bg-[#7E96B0]/25 lg:py-1.5 lg:text-[11px] whitespace-nowrap"
               >
                 DETAY
               </button>
             </div>
           </div>
 
-          {/* Card C — Kişisel Varlıklar */}
+          {/* Card C — Kişisel Varlıklar Galerisi */}
           <div
             data-testid="office-card-assets"
-            className="flex min-h-0 flex-1 flex-col justify-between rounded-[20px] border border-[#334155] bg-[#222B38] p-2 lg:p-3.5"
+            className="flex min-h-0 flex-1 flex-col justify-between rounded-[20px] border border-[#C8AE7D]/45 bg-[#222B38] p-2 lg:p-3.5"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 lg:gap-2.5">
@@ -1525,35 +1667,40 @@ export function OfficeWorkspace({
                 </div>
                 <div className="min-w-0 leading-tight">
                   <div className="text-[10px] font-extrabold tracking-wide text-white lg:text-xs">
-                    KİŞİSEL VARLIKLAR
+                    KİŞİSEL VARLIKLAR MAĞAZASI
                   </div>
                   <div className="mt-0.5 truncate text-[9px] text-slate-300 lg:text-[11px]">
-                    Araçlar & Gayrimenkul
-                    {ownedAssetsCount > 0 && (
-                      <span className="ml-1 font-mono-num text-[#C8AE7D]">
-                        · {ownedAssetsCount} varlık
+                    Lüks Araç, Yat, Jet &amp; Yalı
+                    <span className="ml-1 font-mono-num text-[#C8AE7D]">
+                      · {ownedAssetsCount}/{PERSONAL_ASSETS.length}
+                      {ownedAssetsCount > 0 && (
                         <span className="hidden lg:inline">
                           {' '}
                           ({formatTL(personalAssetsVal, true)})
                         </span>
-                      </span>
-                    )}
+                      )}
+                    </span>
                   </div>
                 </div>
               </div>
               <span className="font-mono-num text-[11px] font-extrabold text-[#C8AE7D] lg:text-xs">
-                C
+                {PERSONAL_ASSETS.length}
               </span>
             </div>
 
-            <div className="mt-1.5 flex justify-end lg:mt-2">
+            <div className="mt-1.5 flex items-center justify-between gap-1.5 lg:mt-2">
+              <div className="flex flex-wrap gap-1 text-[8.5px] font-semibold text-slate-300 lg:text-[9.5px]">
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-rose-300">Araçlar</span>
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-cyan-300">Yatlar</span>
+                <span className="rounded-md bg-[#181F29] px-1.5 py-0.5 text-amber-300">Jetler</span>
+              </div>
               <button
                 type="button"
                 data-testid="office-open-assets-btn"
                 onClick={() => onOpenOfficeModal('assets')}
-                className="min-w-[84px] rounded-full border border-[#334155] bg-[#7E96B0]/15 px-5 py-1 text-[9.5px] font-extrabold tracking-wide text-sky-100 hover:bg-[#7E96B0]/15 lg:min-w-[112px] lg:py-1.5 lg:text-[11px] whitespace-nowrap"
+                className="min-w-[92px] rounded-full bg-[#C8AE7D] px-4 py-1 text-[9.5px] font-black tracking-wide text-[#181F29] hover:bg-[#D5BE92] lg:min-w-[116px] lg:py-1.5 lg:text-[11px] whitespace-nowrap"
               >
-                AÇ
+                GALERİYİ AÇ
               </button>
             </div>
           </div>
