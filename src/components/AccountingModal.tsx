@@ -27,6 +27,8 @@ import {
 import { formatGameClock, formatTL } from '../game/economy';
 import { TURKEY_MIN_WAGE_MONTHLY_NET } from '../game/hrEngine';
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
+import { FinanceSectorScene2D } from './FinanceAndEventScenes2D';
+import { NpcPortrait2D } from './NpcPortrait2D';
 
 interface AccountingModalProps {
   open: boolean;
@@ -402,6 +404,12 @@ export function AccountingModal({
           data-testid="tax-regime-panel"
           className="rounded-xl border border-[#C8AE7D]/45 bg-[#222B38] p-3 space-y-2.5"
         >
+          <FinanceSectorScene2D
+            sectorOrKey="tax_ledger"
+            title="Türkiye Vergi & Maliye Bilançosu"
+            compact
+            className="w-full"
+          />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Receipt className="h-4 w-4 text-[#C8AE7D]" />
@@ -449,7 +457,13 @@ export function AccountingModal({
           {/* Muhasebeci Auto-Payment & Pending Tax Bills */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] pt-2.5 text-xs">
             {state.accountant ? (
-              <div className="flex items-center gap-2 text-[#7A9E7E]">
+              <div className="flex items-center gap-2.5 text-[#7A9E7E]">
+                <NpcPortrait2D
+                  seedKey={state.accountant.id || state.accountant.name}
+                  role="accountant"
+                  name={state.accountant.name}
+                  size={36}
+                />
                 <ShieldCheck className="h-4 w-4 shrink-0 text-[#7A9E7E]" />
                 <span>
                   <strong>{state.accountant.name}</strong> ({'★'.repeat(state.accountant.stars)}) ·

@@ -8,6 +8,8 @@ import {
 } from '../game/strategyEngine';
 import { isRealPlayerBusiness, parseOwnerAndHolding } from '../services/cityRoom';
 import { BrandLogo } from './BrandLogo';
+import { NpcPortrait2D } from './NpcPortrait2D';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
 
 interface CompetitorInspectorProps {
   competitor: RemoteBusinessRecord;
@@ -57,7 +59,13 @@ export function CompetitorInspector({
       {/* Fixed Header */}
       <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#334155] bg-[#222B38] px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <BrandLogo brandKey={holdingName || competitor.owner_name} size={42} />
+          <NpcPortrait2D
+            seedKey={competitor.owner_id || competitor.owner_name}
+            role={isRealPlayer ? 'rival_player' : 'rival_ai'}
+            name={playerName}
+            size={44}
+          />
+          <BrandLogo brandKey={holdingName || competitor.owner_name} size={32} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span
@@ -108,6 +116,11 @@ export function CompetitorInspector({
 
       {/* Scrollable Body */}
       <div className="panel-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto overscroll-contain p-3">
+        <BusinessPropertyScene2D
+          typeOrKind={competitor.business_type}
+          label={`${competitor.city_name} · ${bp?.shortName ?? competitor.business_type}`}
+          className="h-[88px] w-full"
+        />
         {/* Owner & Holding Identity Card */}
         <div
           className={`rounded-xl border p-2.5 space-y-1.5 ${

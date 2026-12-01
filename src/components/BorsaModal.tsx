@@ -19,6 +19,7 @@ import { formatTL } from '../game/economy';
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
 import { BrandLogo } from './BrandLogo';
 import { StockTradeModal } from './StockTradeModal';
+import { FinanceSectorScene2D } from './FinanceAndEventScenes2D';
 
 interface BorsaModalProps {
   open: boolean;
@@ -131,6 +132,12 @@ export function BorsaModal({
         key={q.ticker}
         className="flex flex-col gap-2.5 rounded-xl border border-slate-600/60 bg-[#222B38] p-3 transition-all duration-200 hover:border-slate-500/80"
       >
+        <FinanceSectorScene2D
+          sectorOrKey={q.sector || q.ticker}
+          title={q.sector}
+          compact
+          className="w-full"
+        />
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandLogo brandKey={q.ticker || q.name} size={40} />
@@ -338,6 +345,12 @@ export function BorsaModal({
                     data-testid={`holding-card-${holding.ticker}`}
                     className="flex flex-col justify-between gap-3 rounded-xl border border-slate-600/60 bg-[#222B38] p-3.5"
                   >
+                    <FinanceSectorScene2D
+                      sectorOrKey={quote?.sector || holding.ticker}
+                      title={quote?.sector || holding.ticker}
+                      compact
+                      className="w-full"
+                    />
                     <div className="flex items-center justify-between gap-2.5">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <BrandLogo brandKey={holding.ticker} size={42} />

@@ -28,6 +28,9 @@ import {
   HOLDING_PROMO_TIERS,
   HOLDING_STORE_ITEMS,
 } from '../game/quickActionsEngine';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
+import { EventIllustration2D } from './FinanceAndEventScenes2D';
+import { NpcPortrait2D } from './NpcPortrait2D';
 
 /* ============================================================================
    1. REKLAM & TANITIM MODALI (Holding-Wide Ads & Brand Growth)
@@ -132,6 +135,11 @@ export function AdsPromotionModal({
                   className="flex flex-col justify-between rounded-[16px] border border-[#334155] bg-[#222B38] p-4"
                 >
                   <div>
+                    <EventIllustration2D
+                      kindOrText={tier.id}
+                      badge={`${tier.durationDays} Gün`}
+                      className="mb-3 h-[80px] w-full"
+                    />
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#D4CBE6]">{tier.durationDays} Gün</span>
                       <span className="font-mono-num text-xs font-bold text-[#6EB288]">
@@ -330,6 +338,11 @@ export function RentalListingsModal({
                     className="flex flex-col justify-between rounded-[16px] border border-[#334155] bg-[#222B38] p-4"
                   >
                     <div>
+                      <BusinessPropertyScene2D
+                        typeOrKind={prop.kind}
+                        label={prop.cityLabel}
+                        className="mb-3 h-[92px] w-full"
+                      />
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#181F29] text-slate-200">
@@ -452,12 +465,20 @@ export function RentalListingsModal({
                               key={offer.id}
                               className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#181F29] px-3 py-2"
                             >
-                              <div className="min-w-0">
-                                <div className="truncate text-xs font-bold text-slate-100">
-                                  {offer.tenantName}
-                                </div>
-                                <div className="text-[10.5px] text-slate-400">
-                                  {offer.sectorLabel} · {offer.leaseDays} gün · Güven %{offer.reliabilityPct}
+                              <div className="flex min-w-0 items-center gap-2">
+                                <NpcPortrait2D
+                                  seedKey={offer.id}
+                                  role="tenant"
+                                  name={offer.tenantName}
+                                  size={34}
+                                />
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-bold text-slate-100">
+                                    {offer.tenantName}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-400">
+                                    {offer.sectorLabel} · {offer.leaseDays} gün · Güven %{offer.reliabilityPct}
+                                  </div>
                                 </div>
                               </div>
                               <button
@@ -558,12 +579,15 @@ export function DailyOffersModal({
                 data-testid={`daily-offer-${offer.kind}`}
                 className="flex flex-col justify-between gap-3 rounded-[16px] border border-[#334155] bg-[#222B38] p-4 sm:flex-row sm:items-center"
               >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#334155] bg-[#181F29] text-[#D8A338]">
-                    <Icon className="h-5 w-5" strokeWidth={1.5} />
-                  </div>
-                  <div>
+                <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+                  <EventIllustration2D
+                    kindOrText={offer.kind}
+                    badge={`${daysLeft} Gün`}
+                    className="h-[80px] w-full shrink-0 sm:w-[144px]"
+                  />
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      <Icon className="h-3.5 w-3.5 text-[#D8A338]" strokeWidth={1.5} />
                       <span className="font-semibold text-slate-300">{offer.partnerName}</span>
                       <span>·</span>
                       <span>Süre: {daysLeft} gün</span>

@@ -25,6 +25,8 @@ import {
   ensureBoardContracts,
   getPrestigeIpoStatus,
 } from '../game/hardcoreEconomyEngine';
+import { EventIllustration2D } from './FinanceAndEventScenes2D';
+import { NpcPortrait2D } from './NpcPortrait2D';
 
 // ── 1. Operational Crisis Decision Modal ────────────────────────────────────
 
@@ -75,6 +77,11 @@ export function CrisisDecisionModal({
         </div>
 
         <div className="space-y-4 p-4 lg:p-5">
+          <EventIllustration2D
+            kindOrText={`${crisis.title} ${crisis.description}`}
+            badge={`GÜN ${crisis.createdOnDay} · ACİL KARAR`}
+            className="h-[96px] w-full"
+          />
           <div className="rounded-[14px] border border-[#334155] bg-[#181F29] p-3.5 text-xs leading-relaxed text-slate-300 lg:text-sm">
             {crisis.description}
           </div>
@@ -197,14 +204,22 @@ export function RaiseRequestsModal({
                 className="rounded-[16px] border border-[#334155] bg-[#1C2430] p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold text-slate-100 lg:text-sm">
-                      {req.staffName}{' '}
-                      <span className="font-normal text-slate-400">
-                        · {ROLE_LABELS[req.role] ?? req.role}
-                      </span>
+                  <div className="flex items-center gap-2.5">
+                    <NpcPortrait2D
+                      seedKey={req.staffId || req.id}
+                      role={req.role}
+                      name={req.staffName}
+                      size={42}
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-slate-100 lg:text-sm">
+                        {req.staffName}{' '}
+                        <span className="font-normal text-slate-400">
+                          · {ROLE_LABELS[req.role] ?? req.role}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#7E96B0]">{req.businessName}</div>
                     </div>
-                    <div className="text-[11px] text-[#7E96B0]">{req.businessName}</div>
                   </div>
                   <span className="rounded-lg border border-[#C8AE7D]/45 bg-[#C8AE7D]/10 px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#C8AE7D]">
                     +%{req.requestedRaisePct} Zam Talebi
@@ -373,6 +388,11 @@ export function StrategicHubModal({
                     className="flex flex-col justify-between rounded-[18px] border border-[#334155] bg-[#1C2430] p-4"
                   >
                     <div>
+                      <EventIllustration2D
+                        kindOrText="mega_project"
+                        badge={def.categoryLabel}
+                        className="mb-3 h-[84px] w-full"
+                      />
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7E96B0]">
@@ -534,6 +554,11 @@ export function StrategicHubModal({
           {tab === 'ipo_prestige' && (
             <div className="space-y-4">
               <div className="rounded-[18px] border border-[#334155] bg-[#1C2430] p-4">
+                <EventIllustration2D
+                  kindOrText="ipo_launch"
+                  badge={`HALKA ARZ · KADEME ${prestigeStatus.currentTier}`}
+                  className="mb-3 h-[92px] w-full"
+                />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-[#C8AE7D]">

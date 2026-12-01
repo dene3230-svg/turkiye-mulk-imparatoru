@@ -26,6 +26,8 @@ import {
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
 import { BrandLogo } from './BrandLogo';
 import { parseOwnerAndHolding } from '../services/cityRoom';
+import { NpcPortrait2D } from './NpcPortrait2D';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
 
 export type ManagementTabId = 'portfolio' | 'hr' | 'franchise' | 'rivals';
 
@@ -214,10 +216,21 @@ export function RivalsStrategyModal({
                   className="flex flex-col justify-between gap-3 rounded-xl border border-[#334155] bg-[#222B38] p-3"
                 >
                   <div className="space-y-2.5">
-                    {/* Header: Vector Logo + Holding & Branch Info */}
+                    <BusinessPropertyScene2D
+                      typeOrKind={record.business_type}
+                      label={`${record.city_name} · ${record.district}`}
+                      className="h-[74px] w-full"
+                    />
+                    {/* Header: 2D Executive Portrait + Holding & Branch Info */}
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <BrandLogo brandKey={parseOwnerAndHolding(record.owner_name).holdingName} size={42} />
+                        <NpcPortrait2D
+                          seedKey={record.owner_id || record.owner_name}
+                          role={item.isAiHolding ? 'rival_ai' : 'rival_player'}
+                          name={parseOwnerAndHolding(record.owner_name).playerName}
+                          size={44}
+                        />
+                        <BrandLogo brandKey={parseOwnerAndHolding(record.owner_name).holdingName} size={34} />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-sm font-bold text-white">

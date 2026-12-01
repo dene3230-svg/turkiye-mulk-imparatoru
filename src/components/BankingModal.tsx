@@ -30,6 +30,8 @@ import { getCurrentGameDay } from '../game/corporateEngine';
 import { calculateBusinessValuation, formatTL } from '../game/economy';
 import { MobileGameModal, type MobileModalTab } from './MobileGameModal';
 import { BrandLogo } from './BrandLogo';
+import { FinanceSectorScene2D } from './FinanceAndEventScenes2D';
+import { NpcPortrait2D } from './NpcPortrait2D';
 
 interface BankingModalProps {
   open: boolean;
@@ -319,6 +321,12 @@ export function BankingModal({
         {/* Muhasebeci Auto-Pay Banner */}
         {state.accountant && (
           <div className="flex items-center gap-2.5 rounded-xl border border-[#7A9E7E]/45 bg-emerald-950/35 px-3 py-2 text-xs text-[#7A9E7E]">
+            <NpcPortrait2D
+              seedKey={state.accountant.id || state.accountant.name}
+              role="accountant"
+              name={state.accountant.name}
+              size={34}
+            />
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#7A9E7E]" />
             <span>
               <strong>{state.accountant.name}</strong> ({state.accountant.title}) görevde: Aylık
@@ -331,6 +339,12 @@ export function BankingModal({
           <div className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-2">
             {/* Borrow Card */}
             <section className="rounded-xl border border-slate-600/60 bg-[#222B38] p-3 space-y-3">
+              <FinanceSectorScene2D
+                sectorOrKey="credit_vault"
+                title="Ticari Kredi & Teminat Kasası"
+                compact
+                className="w-full"
+              />
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-white">Banka Seç & Kredi Kullan</h3>
                 <span className="text-xs font-semibold text-slate-400">

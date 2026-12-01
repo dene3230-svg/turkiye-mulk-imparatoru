@@ -42,6 +42,7 @@ import { getProvinceByPlate } from '../game/provinces81';
 import { soundEngine } from '../services/soundEngine';
 import { CharacterAvatar2D } from './CharacterAvatar2D';
 import { ShiftScene2D } from './ShiftScene2D';
+import { JobWorkplaceScene2D } from './WorkplaceAndPropertyScenes2D';
 
 interface CareerWorkspaceProps {
   state: EmpireState;
@@ -331,6 +332,7 @@ export function CareerWorkspace({
                 className="flex flex-col justify-between rounded-[20px] border border-[#334155] bg-[#222B38] p-4"
               >
                 <div>
+                  <JobWorkplaceScene2D job={job} className="mb-3 h-[90px] w-full" />
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-[#334155] bg-[#181F29]">
@@ -541,7 +543,9 @@ export function CareerWorkspace({
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-[16px] border border-[#334155] bg-[#181F29] p-3.5 text-xs">
+            <JobWorkplaceScene2D job={contractJob} className="mt-3 h-[106px] w-full" />
+
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-[16px] border border-[#334155] bg-[#181F29] p-3.5 text-xs">
               <div>
                 <div className="text-[11px] text-slate-400">Günlük Vardiya Maaşı</div>
                 <div className="mt-0.5 font-mono-num text-sm font-bold text-[#7A9E7E]">

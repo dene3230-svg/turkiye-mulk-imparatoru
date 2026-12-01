@@ -40,6 +40,7 @@ import {
   isEligibleForFirstShopGrant,
 } from '../game/careerEngine';
 import { suggestBusinessName } from '../game/provinces81';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
 
 interface PinDropPanelProps {
   location: PinLocationInfo;
@@ -371,6 +372,15 @@ export function PinDropPanel({
               </button>
             </div>
           )}
+
+          {/* Live 2D Architectural Preview of Selected Business */}
+          <div className="shrink-0 border-b border-[#334155] bg-[#181F29]/80 px-2.5 py-2">
+            <BusinessPropertyScene2D
+              typeOrKind={selectedBlueprint.id}
+              label={`${selectedBlueprint.name} · ${selectedBlueprint.interiorTheme}`}
+              className="h-[88px] w-full"
+            />
+          </div>
 
           {/* Scrollable 2-Column Sector / Franchise Grid (flex-1 min-h-0 overflow-y-auto overscroll-contain) */}
           <div

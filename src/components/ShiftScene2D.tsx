@@ -234,7 +234,7 @@ function CutawayInteriorSvg({
 
       {/* CUSTOMIZED PLAYER CHARACTER (Working behind Counter / Desk) */}
       <g
-        transform={`translate(0, ${servingPulse ? -4 : 0})`}
+        transform={`translate(0, ${servingPulse ? -5 : 0})`}
         className="transition-transform duration-150"
       >
         <svg x="192" y="72" width="112" height="128" overflow="visible">
@@ -244,17 +244,46 @@ function CutawayInteriorSvg({
             mode="bust"
           />
         </svg>
-        {/* Served Item (Cup / Package / Document) sliding across counter */}
-        <rect
-          x={servingPulse ? 300 : 290}
-          y={servingPulse ? 166 : 174}
-          width="18"
-          height="18"
-          rx="3"
-          fill="#7A9E7E"
-          stroke="#181F29"
-          strokeWidth="1.6"
-        />
+
+        {/* Category-Specific Animated Active Work Prop Sliding Across Counter */}
+        {category === 'kafe_restoran' && (
+          <g transform={`translate(${servingPulse ? 316 : 292}, ${servingPulse ? 164 : 172})`}>
+            <rect x="0" y="6" width="22" height="16" rx="4" fill="#F8FAFC" stroke="#181F29" strokeWidth="1.6" />
+            <path d="M22 10 Q28 10 28 15 Q28 19 22 19" fill="none" stroke="#F8FAFC" strokeWidth="2" />
+            <path d="M6 2 Q9 -4 6 -8" fill="none" stroke="#C8AE7D" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+            <path d="M14 2 Q17 -4 14 -8" fill="none" stroke="#C8AE7D" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+          </g>
+        )}
+
+        {category === 'magaza' && (
+          <g transform={`translate(${servingPulse ? 318 : 288}, ${servingPulse ? 166 : 172})`}>
+            <rect x="0" y="4" width="24" height="18" rx="3" fill="#C8AE7D" stroke="#181F29" strokeWidth="1.6" />
+            <path d="M6 4 Q12 -4 18 4" fill="none" stroke="#E2E8F0" strokeWidth="1.8" />
+            <line x1="5" y1="13" x2="19" y2="13" stroke="#181F29" strokeWidth="1.4" />
+            {servingPulse && (
+              <line x1="-14" y1="8" x2="4" y2="14" stroke="#F43F5E" strokeWidth="2" strokeLinecap="round" />
+            )}
+          </g>
+        )}
+
+        {category === 'ofis' && (
+          <g transform={`translate(${servingPulse ? 318 : 286}, ${servingPulse ? 164 : 174})`}>
+            {/* Moving Paperwork & Approved Folder */}
+            <rect x="0" y="0" width="24" height="18" rx="2.5" fill="#F1F5F9" stroke="#181F29" strokeWidth="1.5" />
+            <line x1="5" y1="6" x2="19" y2="6" stroke="#475569" strokeWidth="1.8" />
+            <line x1="5" y1="11" x2="16" y2="11" stroke="#64748B" strokeWidth="1.6" />
+            <circle cx="17" cy="14" r="3" fill={servingPulse ? '#7A9E7E' : '#38BDF8'} />
+          </g>
+        )}
+
+        {category === 'otel_turizm' && (
+          <g transform={`translate(${servingPulse ? 318 : 292}, ${servingPulse ? 168 : 174})`}>
+            {/* Keycard & Concierge Bell */}
+            <rect x="0" y="4" width="24" height="14" rx="3" fill="#C8AE7D" stroke="#181F29" strokeWidth="1.5" />
+            <rect x="0" y="8" width="24" height="3.5" fill="#181F29" />
+            <circle cx="18" cy="14" r="2" fill="#7A9E7E" />
+          </g>
+        )}
       </g>
 
       {/* Main Counter / Desk Surface */}
@@ -272,14 +301,23 @@ function CutawayInteriorSvg({
         <circle cx="13" cy="18" r="2.6" fill="#D2BB8E" />
       </g>
 
-      {/* CUSTOMER 1 (Active at Counter) */}
+      {/* CUSTOMER 1 (Active at Counter with Live Mood Expression) */}
       <g
         transform={`translate(${454 + customerOffsetX}, 126)`}
         className="transition-transform duration-300"
       >
         <circle cx="0" cy="0" r="15" fill="#E2BFA0" stroke="#181F29" strokeWidth="2" />
         <path d="M -14 -4 Q 0 -19 14 -3 Z" fill="#3B2F2F" />
-        <circle cx="-4" cy="1" r="1.7" fill="#181F29" />
+        <circle cx="-5" cy="0" r="1.7" fill="#181F29" />
+        <circle cx="3" cy="0" r="1.7" fill="#181F29" />
+        {/* Dynamic mouth expression based on servingPulse & patiencePct */}
+        {servingPulse ? (
+          <path d="M -5 6 Q -1 11 4 6" fill="none" stroke="#181F29" strokeWidth="1.8" strokeLinecap="round" />
+        ) : patiencePct < 30 ? (
+          <path d="M -5 9 Q -1 5 4 9" fill="none" stroke="#B86B5E" strokeWidth="1.8" strokeLinecap="round" />
+        ) : (
+          <line x1="-4" y1="7" x2="3" y2="7" stroke="#181F29" strokeWidth="1.6" strokeLinecap="round" />
+        )}
         <path d="M -18 22 Q 0 16 18 22 L 22 108 L -22 108 Z" fill="#7E96B0" stroke="#181F29" strokeWidth="2" />
         {/* Live Interactive Order Speech Bubble */}
         <g transform="translate(-86, -42)">
@@ -306,11 +344,14 @@ function CutawayInteriorSvg({
         </g>
       </g>
 
-      {/* CUSTOMER 2 (Waiting in Queue) */}
-      <g transform={`translate(${544 + customerOffsetX * 0.5}, 132)`} opacity="0.82">
+      {/* CUSTOMER 2 (Waiting in Queue with briefcase/bag prop) */}
+      <g transform={`translate(${544 + customerOffsetX * 0.5}, 132)`} opacity="0.86">
         <circle cx="0" cy="0" r="14" fill="#D9B391" stroke="#181F29" strokeWidth="2" />
         <path d="M -13 -3 Q 0 -18 13 -2 Z" fill="#1E293B" />
+        <circle cx="-4" cy="0" r="1.5" fill="#181F29" />
+        <circle cx="3" cy="0" r="1.5" fill="#181F29" />
         <path d="M -17 20 Q 0 15 17 20 L 20 102 L -20 102 Z" fill="#7A9E7E" stroke="#181F29" strokeWidth="2" />
+        <rect x="14" y="64" width="16" height="14" rx="3" fill="#C8AE7D" stroke="#181F29" strokeWidth="1.5" />
       </g>
     </svg>
   );

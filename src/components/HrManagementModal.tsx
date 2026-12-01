@@ -34,6 +34,7 @@ import { formatTL } from '../game/economy';
 import { calculateBranchServiceQuality } from '../game/officeEngine';
 import { computeBulkStaffBonusCost } from '../game/holdingReportsEngine';
 import type { ManagementTabId } from './RivalsStrategyModal';
+import { NpcPortrait2D } from './NpcPortrait2D';
 
 export interface HrActionFeedback {
   ok: boolean;
@@ -626,18 +627,26 @@ export function HrManagementModal({
                           data-testid={`hr-assigned-staff-${emp.id}`}
                           className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#181F29] px-2.5 py-1.5 lg:px-3 lg:py-2"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[10.5px] font-extrabold text-white lg:text-xs">
-                              {emp.name}{' '}
-                              <span className="font-semibold text-[#7E96B0]">
-                                ({getRoleShortDisplay(emp)})
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-2">
-                              <StarRating stars={emp.stars} size="xs" />
-                              <span className="font-mono-num text-[8.5px] text-slate-400 lg:text-[10px]">
-                                {formatTL(wage.dailyTotalCost)}/gün
-                              </span>
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <NpcPortrait2D
+                              seedKey={emp.id}
+                              role={emp.role}
+                              name={emp.name}
+                              size={38}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[10.5px] font-extrabold text-white lg:text-xs">
+                                {emp.name}{' '}
+                                <span className="font-semibold text-[#7E96B0]">
+                                  ({getRoleShortDisplay(emp)})
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-2">
+                                <StarRating stars={emp.stars} size="xs" />
+                                <span className="font-mono-num text-[8.5px] text-slate-400 lg:text-[10px]">
+                                  {formatTL(wage.dailyTotalCost)}/gün
+                                </span>
+                              </div>
                             </div>
                           </div>
 
@@ -855,13 +864,21 @@ export function HrManagementModal({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[10.5px] font-extrabold text-white lg:text-xs">
-                                {cand.name}
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[9px] font-semibold text-slate-300 lg:text-[10.5px]">
-                                <span>{ROLE_META[cand.role].shortLabel}</span>
-                                <StarRating stars={cand.stars} size="xs" />
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <NpcPortrait2D
+                                seedKey={cand.id}
+                                role={cand.role}
+                                name={cand.name}
+                                size={36}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[10.5px] font-extrabold text-white lg:text-xs">
+                                  {cand.name}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[9px] font-semibold text-slate-300 lg:text-[10.5px]">
+                                  <span>{ROLE_META[cand.role].shortLabel}</span>
+                                  <StarRating stars={cand.stars} size="xs" />
+                                </div>
                               </div>
                             </div>
 
@@ -977,12 +994,20 @@ export function HrManagementModal({
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-extrabold text-white lg:text-sm">
-                            {cand.name}
-                          </div>
-                          <div className="text-[10px] font-bold text-[#7E96B0]">
-                            {ROLE_META[cand.role].label}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <NpcPortrait2D
+                            seedKey={cand.id}
+                            role={cand.role}
+                            name={cand.name}
+                            size={44}
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-extrabold text-white lg:text-sm">
+                              {cand.name}
+                            </div>
+                            <div className="text-[10px] font-bold text-[#7E96B0]">
+                              {ROLE_META[cand.role].label}
+                            </div>
                           </div>
                         </div>
                         <StarRating stars={cand.stars} />
@@ -1105,24 +1130,32 @@ export function HrManagementModal({
                         key={`${biz.id}-${emp.id}`}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#222B38] px-3 py-2"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-xs font-extrabold text-white">
-                              {emp.name}
-                            </span>
-                            <span className="rounded-md bg-[#7E96B0]/15 px-1.5 py-0.5 text-[9.5px] font-bold text-[#7E96B0]">
-                              {getRoleShortDisplay(emp)}
-                            </span>
-                            <StarRating stars={emp.stars} size="xs" />
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[9.5px] text-slate-400">
-                            <span>Şube: {biz.customName}</span>
-                            <span className="font-mono-num text-[#C8AE7D]">
-                              Günlük: {formatTL(wage.dailyTotalCost)}
-                            </span>
-                            <span className="font-mono-num text-slate-300">
-                              Aylık: {formatTL(wage.monthlyTotalCost)}
-                            </span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <NpcPortrait2D
+                            seedKey={emp.id}
+                            role={emp.role}
+                            name={emp.name}
+                            size={38}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-xs font-extrabold text-white">
+                                {emp.name}
+                              </span>
+                              <span className="rounded-md bg-[#7E96B0]/15 px-1.5 py-0.5 text-[9.5px] font-bold text-[#7E96B0]">
+                                {getRoleShortDisplay(emp)}
+                              </span>
+                              <StarRating stars={emp.stars} size="xs" />
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[9.5px] text-slate-400">
+                              <span>Şube: {biz.customName}</span>
+                              <span className="font-mono-num text-[#C8AE7D]">
+                                Günlük: {formatTL(wage.dailyTotalCost)}
+                              </span>
+                              <span className="font-mono-num text-slate-300">
+                                Aylık: {formatTL(wage.monthlyTotalCost)}
+                              </span>
+                            </div>
                           </div>
                         </div>
 

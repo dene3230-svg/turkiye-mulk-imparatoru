@@ -60,6 +60,8 @@ import {
   resolveEffectiveCharacterOutfit,
 } from '../game/characterEngine';
 import { CharacterAvatar2D } from './CharacterAvatar2D';
+import { DashboardCareerScene2D } from './DashboardCareerScene2D';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
 
 export type QuickActionId =
   | 'ads'
@@ -594,6 +596,15 @@ export function ExecutiveDashboard({
               )}
             </div>
           </div>
+
+          {/* Dynamic 2D Character & Career Environment Scene */}
+          <DashboardCareerScene2D
+            state={state}
+            netWorth={Math.max(0, metrics.totalCash + metrics.investmentsTotal - metrics.activeLoanDebt)}
+            characterProfile={resolvedCharacter}
+            effectiveOutfit={effectiveOutfit}
+            activeJobWorkplace={employeeSummary.recommendedJob?.workplaceName}
+          />
 
           {isEmployeeStage ? (
             <>
@@ -1468,6 +1479,11 @@ export function ExecutiveDashboard({
                     className="flex min-w-[166px] max-w-[202px] flex-1 flex-col justify-between rounded-[14px] border border-[#334155] bg-[#1C2430] p-2.5 lg:p-3"
                   >
                     <div>
+                      <BusinessPropertyScene2D
+                        typeOrKind={biz.blueprintId}
+                        label={biz.customName}
+                        className="mb-2 h-[64px] w-full"
+                      />
                       <div className="flex items-start gap-2">
                         <div className="mt-0.5">
                           <SectorOutlineIcon business={biz} />

@@ -61,6 +61,8 @@ import {
   getSmartphoneState,
   getSmartphoneThemeById,
 } from '../game/smartphoneEngine';
+import { FinanceSectorScene2D } from './FinanceAndEventScenes2D';
+import { BusinessPropertyScene2D } from './WorkplaceAndPropertyScenes2D';
 
 /* ============================================================================
    1. FINANS WORKSPACE (3 Sütunlu Finans, Bankalar & Borsa Komuta Merkezi)
@@ -206,7 +208,13 @@ export function FinansWorkspace({
           </div>
 
           {/* Title & Description */}
-          <div className="mt-1.5 lg:mt-2.5">
+          <div className="mt-1.5 lg:mt-2">
+            <FinanceSectorScene2D
+              sectorOrKey="credit_vault"
+              title="Banka & Kredi Kasası"
+              compact
+              className="mb-2 w-full"
+            />
             <h2 className="text-[11px] font-extrabold tracking-wide text-white lg:text-sm">
               BANKALAR & TİCARİ KREDİLER
             </h2>
@@ -323,6 +331,12 @@ export function FinansWorkspace({
             </div>
 
             <div className="mt-1">
+              <FinanceSectorScene2D
+                sectorOrKey="tax_ledger"
+                title="Vergi & Maliye Bilançosu"
+                compact
+                className="mb-1.5 hidden w-full lg:block"
+              />
               <h2 className="text-[10.5px] font-extrabold tracking-wide text-white lg:text-xs">
                 BİLANÇO, VERGİ & MUHASEBE
               </h2>
@@ -492,7 +506,13 @@ export function FinansWorkspace({
           </div>
 
           {/* Title & Description */}
-          <div className="mt-1.5 lg:mt-2.5">
+          <div className="mt-1.5 lg:mt-2">
+            <FinanceSectorScene2D
+              sectorOrKey="holding_ipo"
+              title="BIST & Yatırım Piyasası"
+              compact
+              className="mb-2 w-full"
+            />
             <h2 className="text-[11px] font-extrabold tracking-wide text-white lg:text-sm">
               BORSA İSTANBUL & HALKA ARZ
             </h2>
@@ -778,8 +798,13 @@ export function BusinessesWorkspace({
               </span>
             </div>
 
-            {/* Lead Branch Summary Box */}
+            {/* Lead Branch Summary Box with 2D Architectural Visual */}
             <div className="rounded-xl border border-[#334155] bg-[#181F29] px-2.5 py-2 lg:px-3 lg:py-2.5">
+              <BusinessPropertyScene2D
+                typeOrKind={state.businesses[0]?.blueprintId ?? 'kafe'}
+                label={metrics.leadBranch ? metrics.leadBranch.sectorName : 'İlk İşletmeni Kur'}
+                className="mb-2 h-[72px] w-full"
+              />
               {metrics.leadBranch ? (
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
